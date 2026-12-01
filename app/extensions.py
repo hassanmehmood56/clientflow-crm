@@ -11,6 +11,7 @@ without having to import app/__init__.py first.
 
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager
+from flask_migrate import Migrate
 
 # SQLAlchemy -- the ORM used by app/models.py (our 5-table schema,
 # Task 1.5). Models will subclass db.Model once they are implemented.
@@ -24,3 +25,10 @@ db = SQLAlchemy()
 # not require that blueprint to exist yet.
 login_manager = LoginManager()
 login_manager.login_view = "auth.login"
+
+# Flask-Migrate (Alembic) -- generates and applies versioned schema
+# migrations from app/models.py instead of hand-written SQL or
+# db.create_all(). Bound to both the app and `db` in the factory via
+# migrate.init_app(app, db), since Alembic needs both to compare
+# models against the live database.
+migrate = Migrate()

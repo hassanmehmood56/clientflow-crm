@@ -18,7 +18,7 @@ import os
 from flask import Flask
 
 from config import Config
-from app.extensions import db, login_manager
+from app.extensions import db, login_manager, migrate
 
 
 def create_app(config_class=Config):
@@ -33,6 +33,15 @@ def create_app(config_class=Config):
     # specific app.
     db.init_app(app)
     login_manager.init_app(app)
+    migrate.init_app(app, db)
+
+    # Import models so SQLAlchemy/Alembic know about them -- this must
+    # happen after db.init_app() but does not create any tables itself.
+    # `flask db migrate` reads these model definitions to generate each
+    # migration script. Currently app/models.py defines no models yet
+    # (Task 1.5 models are implemented in a later step); this import
+    # becomes meaningful as soon as they are added.
+    from app import models  # noqa: F401
 
     # Blueprints for auth, dashboard, contacts, leads, deals, and
     # activities are registered here once app/routes/*.py exist.

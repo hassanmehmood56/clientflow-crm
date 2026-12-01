@@ -348,9 +348,13 @@ no orchestration.
 5. Tag image with Git commit SHA
 6. Push image to Docker Hub (`latest` + `git-sha`)
 7. Deploy image to Azure App Service
-8. Verify deployment via `/health` (HTTP 200)
+8. Run database migrations (`flask db upgrade`) *(added Task 2.x — Flask-Migrate, D-15)*
+9. Verify deployment via `/health` (HTTP 200)
 
-**A failed test (stage 3) blocks all later publish/deploy stages.**
+**A failed test (stage 3) blocks all later publish/deploy stages.** Running
+`flask db upgrade` twice (once per pipeline) is safe — Alembic tracks the
+current schema version in the database and the step is a no-op if nothing
+changed.
 
 ```mermaid
 flowchart TD
@@ -361,7 +365,8 @@ flowchart TD
     S4 --> S5[5 - Tag image with Git SHA]
     S5 --> S6[6 - Push image to Docker Hub]
     S6 --> S7[7 - Deploy image to Azure]
-    S7 --> S8[8 - Verify /health → HTTP 200]
+    S7 --> S8[8 - Run flask db upgrade]
+    S8 --> S9[9 - Verify /health → HTTP 200]
     S3 -. "test fails → stop, no publish/deploy" .-> X[Pipeline fails]
 ```
 *Jenkins pipeline (defined in `Jenkinsfile`).*
@@ -369,14 +374,15 @@ flowchart TD
 ```mermaid
 flowchart TD
     PR["Trigger A: pull request<br/>→ CI validation only (1–3)"] --> G1[1 - Checkout source code]
-    TAG["Trigger B: release tag v*.*.*<br/>→ full pipeline (1–8)"] --> G1
+    TAG["Trigger B: release tag v*.*.*<br/>→ full pipeline (1–9)"] --> G1
     G1 --> G2[2 - Install dependencies]
     G2 --> G3[3 - Run automated tests]
     G3 --> G4[4 - Build Docker image]
     G4 --> G5[5 - Tag image with Git SHA]
     G5 --> G6[6 - Push image to Docker Hub]
     G6 --> G7[7 - Deploy image to Azure - OIDC auth]
-    G7 --> G8[8 - Verify /health → HTTP 200]
+    G7 --> G8[8 - Run flask db upgrade]
+    G8 --> G9[9 - Verify /health → HTTP 200]
 ```
 *GitHub Actions pipeline (defined in `.github/workflows/`).*
 
@@ -445,6 +451,7 @@ clientflow-crm/
 │   ├── conftest.py          test setup (temp db, test client)
 │   └── test_*.py            one per module
 ├── instance/                local SQLite db (gitignored)
+├── migrations/              Flask-Migrate / Alembic (versioned schema changes, committed)
 ├── .github/workflows/
 │   └── ci-cd.yml            GitHub Actions pipeline
 ├── Jenkinsfile              Jenkins pipeline (pipeline-as-code)
@@ -527,6 +534,8 @@ Task 2.1 (Software Installation & Verification).
 | D-12 | Triggers: Jenkins deploys on push to `main`; GHA validates on PR, deploys on release tag | Prevent simultaneous deploys without orchestration | 2026-11-30 |
 | D-13 | Jenkins webhook via secure tunnel (admin UI not public); polling as fallback | Reach local Jenkins safely | 2026-11-30 |
 | D-14 | Project lives at `Documents\ClientFlow-CRM`, managed in VS Code | User wants real local files on their PC | 2026-11-30 |
+| D-15 | Flask-Migrate (Alembic) added now, before models exist | Clean initial migration; retrofitting after tables exist is more friction | 2026-12-01 |
+| D-16 | Azure database engine stays **TBD** (SQLite-on-persistent-storage vs. PostgreSQL) | Not yet decided; defer to infra phase per cost/requirements review (see D-6, NFR PORT-3) | 2026-12-01 |
 
 ---
 
