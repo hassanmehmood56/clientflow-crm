@@ -14,11 +14,27 @@ app/models.py and app/routes/*.py exist.
 """
 
 import os
+import sqlite3
 
 from flask import Flask
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from config import Config
 from app.extensions import db, login_manager, migrate
+
+
+@event.listens_for(Engine, "connect")
+def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
+    """SQLite does not enforce FOREIGN KEY constraints unless this
+    pragma is set on every connection -- without it, the ON DELETE
+    RESTRICT / SET NULL rules on app/models.py would silently never
+    fire locally, even though they work correctly on PostgreSQL.
+    Found during the Task 2.x models design review (PROJECT_TRACKER.md).
+    Has no effect on non-SQLite connections.
+    """
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
 
 def create_app(config_class=Config):

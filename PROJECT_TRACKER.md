@@ -325,6 +325,18 @@ erDiagram
 | DEALS | PK `id`; FK `contact_id`→CONTACTS (**NOT NULL**, RESTRICT) | `stage` default New; `value` ≥ 0 |
 | ACTIVITIES | PK `id`; FK `contact_id`→CONTACTS (nullable, SET NULL) | `type` not null; `status` default Pending |
 
+### Implementation status
+**Implemented** in `app/models.py` (initial migration `62e63e98cc14`, applied
+locally) with refinements D-17–D-20 above: `contacts.updated_at` added,
+`leads.status`/`leads.priority` value lists pinned via `CheckConstraint`,
+`leads.converted_contact_id` uses `ON DELETE RESTRICT`, and SQLite foreign-key
+enforcement is explicitly turned on in `app/__init__.py`. `deals.stage`,
+`activities.type`, and `activities.status` are also enforced via
+`CheckConstraint` rather than left to application code alone. Verified
+locally: both RESTRICT rules correctly block deletion, SET NULL correctly
+preserves the activity while clearing its link, and both CheckConstraints
+correctly reject invalid values.
+
 ---
 
 ## 7. CI/CD Pipeline Design (APPROVED — Task 1.6 ✅)
@@ -536,6 +548,10 @@ Task 2.1 (Software Installation & Verification).
 | D-14 | Project lives at `Documents\ClientFlow-CRM`, managed in VS Code | User wants real local files on their PC | 2026-11-30 |
 | D-15 | Flask-Migrate (Alembic) added now, before models exist | Clean initial migration; retrofitting after tables exist is more friction | 2026-12-01 |
 | D-16 | Azure database engine stays **TBD** (SQLite-on-persistent-storage vs. PostgreSQL) | Not yet decided; defer to infra phase per cost/requirements review (see D-6, NFR PORT-3) | 2026-12-01 |
+| D-17 | Added `contacts.updated_at` (not in the original Task 1.5 schema) | User's model shorthand implied it; harmless, matches Leads' pattern | 2026-12-02 |
+| D-18 | `leads.status` ∈ {New, Contacted, Qualified, Lost}; `leads.priority` ∈ {Low, Medium, High} | Exact value lists were never pinned in Task 1.5; enforced via CheckConstraint | 2026-12-02 |
+| D-19 | `leads.converted_contact_id` FK uses `ON DELETE RESTRICT` (not SET NULL) | Prevents a loophole: SET NULL would let a converted lead look un-converted again, allowing duplicate conversion | 2026-12-02 |
+| D-20 | SQLite FK enforcement explicitly enabled via `PRAGMA foreign_keys=ON` on every connection (app/__init__.py) | SQLite ignores RESTRICT/SET NULL by default unless this is set; found during models design review | 2026-12-02 |
 
 ---
 
