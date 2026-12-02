@@ -12,9 +12,19 @@
 <body>
   <nav class="navbar navbar-expand navbar-light bg-light border-bottom">
     <div class="container">
-      <span class="navbar-brand">ClientFlow CRM</span>
+      <a class="navbar-brand" href="{{ url_for('main.index') }}">ClientFlow CRM</a>
       {% if current_user.is_authenticated %}
-        <a class="ms-auto" href="{{ url_for('auth.logout') }}">Log out</a>
+        <ul class="navbar-nav me-auto">
+          <li class="nav-item">
+            <a class="nav-link" href="{{ url_for('main.index') }}">Dashboard</a>
+          </li>
+          {# Contacts / Leads / Deals / Activities links are added here
+             as each module's milestone lands. #}
+        </ul>
+        <form method="post" action="{{ url_for('auth.logout') }}" class="d-flex mb-0">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-link nav-link p-0">Log out</button>
+        </form>
       {% endif %}
     </div>
   </nav>

@@ -14,6 +14,9 @@ review):
 - The `next` redirect target is validated before use, to prevent an
   open redirect (sending a user somewhere outside our own site right
   after they log in).
+- Logout only accepts POST (never GET), so it is covered by the app's
+  CSRF protection -- a plain link or an attacker's <img> tag can no
+  longer log a user out as a side effect of loading a page.
 """
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
@@ -63,7 +66,7 @@ def login():
     return render_template("auth/login.html", form=form)
 
 
-@auth_bp.route("/logout")
+@auth_bp.route("/logout", methods=["POST"])
 @login_required
 def logout():
     logout_user()

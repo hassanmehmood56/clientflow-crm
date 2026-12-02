@@ -47,3 +47,21 @@ def seeded_user(app):
         db.session.add(user)
         db.session.commit()
         return user.id
+
+
+@pytest.fixture
+def logged_in_client(client, seeded_user):
+    """A test client that is already logged in as the seeded user.
+
+    Every future CRM module's tests (contacts, leads, deals,
+    activities, dashboard) need an authenticated session to reach
+    their routes at all, since every one of those routes is
+    @login_required -- this fixture is the one place that logs in, so
+    each test file doesn't repeat that boilerplate.
+    """
+    client.post(
+        "/login",
+        data={"email": TEST_USER_EMAIL, "password": TEST_USER_PASSWORD},
+        follow_redirects=True,
+    )
+    return client

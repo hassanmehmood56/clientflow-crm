@@ -55,12 +55,29 @@ def test_unknown_email_and_wrong_password_give_identical_message(client, seeded_
 def test_logout(client, seeded_user):
     _login(client, TEST_USER_EMAIL, TEST_USER_PASSWORD)
 
-    logout_response = client.get("/logout", follow_redirects=True)
+    # Logout is POST-only (CSRF-protected) -- see test_logout_rejects_get
+    # for the other half of this requirement.
+    logout_response = client.post("/logout", follow_redirects=True)
     assert b"You have been logged out." in logout_response.data
 
     # The protected page should no longer be reachable.
     protected_response = client.get("/", follow_redirects=True)
     assert b"Please log in to access this page." in protected_response.data
+
+
+def test_logout_rejects_get(client, seeded_user):
+    """Logout must only be reachable via POST, so it is covered by
+    CSRF protection -- a GET request (e.g. a plain link, or an
+    attacker's <img src="/logout">) must not be able to log the user
+    out."""
+    _login(client, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+
+    get_response = client.get("/logout")
+    assert get_response.status_code == 405
+
+    # Still logged in -- the rejected GET must not have logged us out.
+    still_authenticated_response = client.get("/", follow_redirects=True)
+    assert b"Logged in as" in still_authenticated_response.data
 
 
 def test_session_persistence(client, seeded_user):

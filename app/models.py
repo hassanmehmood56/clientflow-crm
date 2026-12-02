@@ -29,6 +29,25 @@ def _utcnow():
     return datetime.now(timezone.utc)
 
 
+# Shared choice lists -- the single source of truth for both each
+# model's CheckConstraint below and (starting in the Contacts/Leads/
+# Deals/Activities milestones) each form's SelectField choices, so a
+# form and its database constraint can never silently drift apart.
+LEAD_PRIORITIES = ("Low", "Medium", "High")
+LEAD_STATUSES = ("New", "Contacted", "Qualified", "Lost")
+DEAL_STAGES = ("New", "Qualified", "Proposal", "Won", "Lost")
+ACTIVITY_TYPES = ("call", "meeting", "task", "note")
+ACTIVITY_STATUSES = ("Pending", "Complete")
+
+
+def _in_list_sql(column, values):
+    """Builds a `column IN ('a', 'b', ...)` CheckConstraint expression
+    from one of the tuples above, instead of writing the same list out
+    twice by hand."""
+    quoted = ", ".join(f"'{v}'" for v in values)
+    return f"{column} IN ({quoted})"
+
+
 class User(UserMixin, db.Model):
     """UserMixin supplies the four properties/methods Flask-Login
     requires (is_authenticated, is_active, is_anonymous, get_id()) --
@@ -85,13 +104,8 @@ class Contact(db.Model):
 class Lead(db.Model):
     __tablename__ = "leads"
     __table_args__ = (
-        db.CheckConstraint(
-            "priority IN ('Low', 'Medium', 'High')", name="ck_leads_priority"
-        ),
-        db.CheckConstraint(
-            "status IN ('New', 'Contacted', 'Qualified', 'Lost')",
-            name="ck_leads_status",
-        ),
+        db.CheckConstraint(_in_list_sql("priority", LEAD_PRIORITIES), name="ck_leads_priority"),
+        db.CheckConstraint(_in_list_sql("status", LEAD_STATUSES), name="ck_leads_status"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -133,10 +147,7 @@ class Deal(db.Model):
     __tablename__ = "deals"
     __table_args__ = (
         db.CheckConstraint("value >= 0", name="ck_deals_value_nonnegative"),
-        db.CheckConstraint(
-            "stage IN ('New', 'Qualified', 'Proposal', 'Won', 'Lost')",
-            name="ck_deals_stage",
-        ),
+        db.CheckConstraint(_in_list_sql("stage", DEAL_STAGES), name="ck_deals_stage"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -163,13 +174,8 @@ class Deal(db.Model):
 class Activity(db.Model):
     __tablename__ = "activities"
     __table_args__ = (
-        db.CheckConstraint(
-            "type IN ('call', 'meeting', 'task', 'note')",
-            name="ck_activities_type",
-        ),
-        db.CheckConstraint(
-            "status IN ('Pending', 'Complete')", name="ck_activities_status"
-        ),
+        db.CheckConstraint(_in_list_sql("type", ACTIVITY_TYPES), name="ck_activities_type"),
+        db.CheckConstraint(_in_list_sql("status", ACTIVITY_STATUSES), name="ck_activities_status"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
