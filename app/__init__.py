@@ -8,9 +8,9 @@ database) without touching the real one, and lets the same code be
 configured differently for local development, testing, and Azure --
 all through config.py and environment variables, never by editing code.
 
-Models, blueprints (routes), and authentication wiring are intentionally
-NOT added yet -- they are introduced in later, separate steps once
-app/models.py and app/routes/*.py exist.
+The auth and main blueprints are registered here (authentication
+system). The remaining CRM blueprints (dashboard, contacts, leads,
+deals, activities) are added the same way once their route files exist.
 """
 
 import os
@@ -21,7 +21,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 from config import Config
-from app.extensions import db, login_manager, migrate
+from app.extensions import csrf, db, login_manager, migrate
 
 
 @event.listens_for(Engine, "connect")
@@ -50,16 +50,24 @@ def create_app(config_class=Config):
     db.init_app(app)
     login_manager.init_app(app)
     migrate.init_app(app, db)
+    csrf.init_app(app)
 
-    # Import models so SQLAlchemy/Alembic know about them -- this must
-    # happen after db.init_app() but does not create any tables itself.
-    # `flask db migrate` reads these model definitions to generate each
-    # migration script. Currently app/models.py defines no models yet
-    # (Task 1.5 models are implemented in a later step); this import
-    # becomes meaningful as soon as they are added.
+    # Import models so SQLAlchemy/Alembic know about them -- this also
+    # registers the @login_manager.user_loader callback defined next
+    # to the User model.
     from app import models  # noqa: F401
 
-    # Blueprints for auth, dashboard, contacts, leads, deals, and
-    # activities are registered here once app/routes/*.py exist.
+    # Blueprints. Dashboard, contacts, leads, deals, and activities are
+    # registered here too once their route files exist.
+    from app.routes.auth import auth_bp
+    from app.routes.main import main_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+
+    # Custom CLI commands (e.g. `flask create-admin`).
+    from app.cli import create_admin
+
+    app.cli.add_command(create_admin)
 
     return app

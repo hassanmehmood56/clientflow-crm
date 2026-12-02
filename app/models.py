@@ -18,7 +18,9 @@ Design notes (see PROJECT_TRACKER.md decisions log for the full review):
 
 from datetime import datetime, timezone
 
-from app.extensions import db
+from flask_login import UserMixin
+
+from app.extensions import db, login_manager
 
 
 def _utcnow():
@@ -27,7 +29,12 @@ def _utcnow():
     return datetime.now(timezone.utc)
 
 
-class User(db.Model):
+class User(UserMixin, db.Model):
+    """UserMixin supplies the four properties/methods Flask-Login
+    requires (is_authenticated, is_active, is_anonymous, get_id()) --
+    no extra column is needed: is_active defaults to always True,
+    which matches our locked scope (no account-disabling feature)."""
+
     __tablename__ = "users"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -38,6 +45,15 @@ class User(db.Model):
 
     def __repr__(self):
         return f"<User {self.email!r}>"
+
+
+@login_manager.user_loader
+def load_user(user_id):
+    """Tells Flask-Login how to turn the id stored in the session
+    cookie back into a real User object on each request. user_id
+    arrives as a string (that's how Flask-Login stores it), so it is
+    converted before the primary-key lookup."""
+    return db.session.get(User, int(user_id))
 
 
 class Contact(db.Model):

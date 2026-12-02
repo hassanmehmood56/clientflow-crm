@@ -12,6 +12,7 @@ without having to import app/__init__.py first.
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager
 from flask_migrate import Migrate
+from flask_wtf import CSRFProtect
 
 # SQLAlchemy -- the ORM used by app/models.py (our 5-table schema,
 # Task 1.5). Models will subclass db.Model once they are implemented.
@@ -25,6 +26,8 @@ db = SQLAlchemy()
 # not require that blueprint to exist yet.
 login_manager = LoginManager()
 login_manager.login_view = "auth.login"
+login_manager.login_message = "Please log in to access this page."
+login_manager.login_message_category = "info"
 
 # Flask-Migrate (Alembic) -- generates and applies versioned schema
 # migrations from app/models.py instead of hand-written SQL or
@@ -32,3 +35,8 @@ login_manager.login_view = "auth.login"
 # migrate.init_app(app, db), since Alembic needs both to compare
 # models against the live database.
 migrate = Migrate()
+
+# Flask-WTF's CSRF protection, applied to every POST request app-wide.
+# Without this, a malicious page elsewhere on the web could submit our
+# login form on a logged-in user's behalf.
+csrf = CSRFProtect()
