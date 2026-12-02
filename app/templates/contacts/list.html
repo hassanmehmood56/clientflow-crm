@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Contacts - ClientFlow CRM{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h4 mb-0">Contacts</h1>
+  <a href="{{ url_for('contacts.new_contact') }}" class="btn btn-primary">Add contact</a>
+</div>
+
+<form method="get" class="mb-3 d-flex gap-2" style="max-width: 420px;">
+  <input
+    type="text"
+    name="q"
+    value="{{ query_text }}"
+    class="form-control"
+    placeholder="Search by name or company"
+  >
+  <button type="submit" class="btn btn-outline-secondary">Search</button>
+</form>
+
+{% if contacts %}
+<table class="table table-hover align-middle">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Company</th>
+      <th>Email</th>
+      <th>Phone</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for contact in contacts %}
+    <tr>
+      <td>
+        <a href="{{ url_for('contacts.edit_contact', contact_id=contact.id) }}">{{ contact.name }}</a>
+      </td>
+      <td>{{ contact.company or "—" }}</td>
+      <td>{{ contact.email or "—" }}</td>
+      <td>{{ contact.phone or "—" }}</td>
+      <td class="text-end">
+        <a
+          href="{{ url_for('contacts.edit_contact', contact_id=contact.id) }}"
+          class="btn btn-sm btn-outline-secondary"
+        >Edit</a>
+        <form
+          method="post"
+          action="{{ url_for('contacts.delete_contact', contact_id=contact.id) }}"
+          class="d-inline"
+          onsubmit="return confirm('Delete this contact?');"
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  {% if query_text %}
+    <p class="text-muted">
+      No contacts match "{{ query_text }}".
+      <a href="{{ url_for('contacts.list_contacts') }}">Clear search</a>
+    </p>
+  {% else %}
+    <p class="text-muted">
+      No contacts yet.
+      <a href="{{ url_for('contacts.new_contact') }}">Add your first contact</a>.
+    </p>
+  {% endif %}
+{% endif %}
+{% endblock %}

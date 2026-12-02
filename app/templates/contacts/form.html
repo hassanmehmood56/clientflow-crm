@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit contact" if contact else "New contact" }} - ClientFlow CRM{% endblock %}
+
+{% block content %}
+<h1 class="h4 mb-3">{{ "Edit contact" if contact else "New contact" }}</h1>
+
+<form method="post" novalidate style="max-width: 520px;">
+  {{ form.hidden_tag() }}
+
+  {% for field in [form.name, form.email, form.phone, form.company] %}
+  <div class="mb-3">
+    {{ field.label(class_="form-label") }}
+    {{ field(class_="form-control" + (" is-invalid" if field.errors else "")) }}
+    {% for error in field.errors %}
+      <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  <div class="mb-3">
+    {{ form.notes.label(class_="form-label") }}
+    {{ form.notes(class_="form-control" + (" is-invalid" if form.notes.errors else ""), rows=3) }}
+    {% for error in form.notes.errors %}
+      <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+  </div>
+
+  <button type="submit" class="btn btn-primary">
+    {{ "Save changes" if contact else "Create contact" }}
+  </button>
+  <a href="{{ url_for('contacts.list_contacts') }}" class="btn btn-link">Cancel</a>
+</form>
+
+{% if contact %}
+<hr class="my-4">
+
+<h2 class="h5">Linked deals</h2>
+{% if contact.deals %}
+<ul class="list-group mb-4">
+  {% for deal in contact.deals %}
+  <li class="list-group-item d-flex justify-content-between">
+    <span>{{ deal.title }}</span>
+    <span class="text-muted">{{ deal.stage }} · {{ deal.value }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-muted">No deals yet for this contact.</p>
+{% endif %}
+
+<h2 class="h5">Linked activities</h2>
+{% if contact.activities %}
+<ul class="list-group">
+  {% for activity in contact.activities %}
+  <li class="list-group-item d-flex justify-content-between">
+    <span>{{ activity.type }} · {{ activity.title or "(no title)" }}</span>
+    <span class="text-muted">{{ activity.status }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-muted">No activities yet for this contact.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

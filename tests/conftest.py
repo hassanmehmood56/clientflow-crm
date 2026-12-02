@@ -11,7 +11,7 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app.extensions import db
-from app.models import User
+from app.models import Contact, User
 from config import TestConfig
 
 TEST_USER_EMAIL = "test.user@example.com"
@@ -65,3 +65,22 @@ def logged_in_client(client, seeded_user):
         follow_redirects=True,
     )
     return client
+
+
+@pytest.fixture
+def make_contact(app):
+    """Factory fixture: creates a Contact row directly in the test
+    database, for tests that need an existing contact to work with
+    (e.g. testing the deletion rules). Returns the new contact's id.
+    Reused by later modules too (Deals/Activities both link to a
+    contact)."""
+
+    def _make(**kwargs):
+        kwargs.setdefault("name", "Test Contact")
+        with app.app_context():
+            contact = Contact(**kwargs)
+            db.session.add(contact)
+            db.session.commit()
+            return contact.id
+
+    return _make

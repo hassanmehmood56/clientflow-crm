@@ -57,13 +57,15 @@ def create_app(config_class=Config):
     # to the User model.
     from app import models  # noqa: F401
 
-    # Blueprints. Dashboard, contacts, leads, deals, and activities are
+    # Blueprints. Dashboard, leads, deals, and activities are
     # registered here too once their route files exist.
     from app.routes.auth import auth_bp
+    from app.routes.contacts import contacts_bp
     from app.routes.main import main_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
+    app.register_blueprint(contacts_bp)
 
     # Custom CLI commands (e.g. `flask create-admin`).
     from app.cli import create_admin
