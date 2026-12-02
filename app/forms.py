@@ -8,8 +8,10 @@ error messages.
 """
 
 from flask_wtf import FlaskForm
-from wtforms import PasswordField, StringField, TextAreaField
+from wtforms import PasswordField, SelectField, StringField, TextAreaField
 from wtforms.validators import DataRequired, Email, Length, Optional
+
+from app.models import LEAD_PRIORITIES, LEAD_STATUSES
 
 
 def _strip(value):
@@ -48,4 +50,41 @@ class ContactForm(FlaskForm):
     )
     phone = StringField("Phone", filters=[_strip], validators=[Optional(), Length(max=30)])
     company = StringField("Company", filters=[_strip], validators=[Optional(), Length(max=120)])
+    notes = TextAreaField("Notes", filters=[_strip], validators=[Optional()])
+
+
+class LeadForm(FlaskForm):
+    name = StringField(
+        "Name",
+        filters=[_strip],
+        validators=[DataRequired(message="Enter a name."), Length(max=120)],
+    )
+    email = StringField(
+        "Email",
+        filters=[_strip],
+        validators=[
+            Optional(),
+            Email(message="Enter a valid email address."),
+            Length(max=255),
+        ],
+    )
+    phone = StringField("Phone", filters=[_strip], validators=[Optional(), Length(max=30)])
+    company = StringField("Company", filters=[_strip], validators=[Optional(), Length(max=120)])
+    source = StringField("Source", filters=[_strip], validators=[Optional(), Length(max=50)])
+    # Explicit defaults (not "whichever option happens to be first" in the
+    # choices list), built from the same LEAD_PRIORITIES/LEAD_STATUSES
+    # tuples the database CheckConstraints use, so the form and the
+    # database rule can never silently drift apart.
+    priority = SelectField(
+        "Priority",
+        choices=LEAD_PRIORITIES,
+        default="Medium",
+        validators=[DataRequired(message="Choose a priority.")],
+    )
+    status = SelectField(
+        "Status",
+        choices=LEAD_STATUSES,
+        default="New",
+        validators=[DataRequired(message="Choose a status.")],
+    )
     notes = TextAreaField("Notes", filters=[_strip], validators=[Optional()])

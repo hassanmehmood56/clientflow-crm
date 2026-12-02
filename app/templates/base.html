@@ -21,8 +21,11 @@
           <li class="nav-item">
             <a class="nav-link" href="{{ url_for('contacts.list_contacts') }}">Contacts</a>
           </li>
-          {# Leads / Deals / Activities links are added here as each
-             module's milestone lands. #}
+          <li class="nav-item">
+            <a class="nav-link" href="{{ url_for('leads.list_leads') }}">Leads</a>
+          </li>
+          {# Deals / Activities links are added here as each module's
+             milestone lands. #}
         </ul>
         <form method="post" action="{{ url_for('auth.logout') }}" class="d-flex mb-0">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
