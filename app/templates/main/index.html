@@ -1,10 +1,138 @@
 {% extends "base.html" %}
-{% block title %}ClientFlow CRM{% endblock %}
+{% block title %}Dashboard - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<h1 class="h4">Logged in as {{ current_user.email }}</h1>
-<p class="text-muted">
-  This is a placeholder landing page. The real Dashboard is built in a
-  later step.
-</p>
+<h1 class="h4 mb-3">Dashboard</h1>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-2">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="small text-muted">Total Contacts</div>
+        <div class="h4 mb-0" data-testid="stat-total-contacts">{{ total_contacts }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="small text-muted">Total Leads</div>
+        <div class="h4 mb-0" data-testid="stat-total-leads">{{ total_leads }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="small text-muted">Total Deals</div>
+        <div class="h4 mb-0" data-testid="stat-total-deals">{{ total_deals }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="small text-muted">Active Deals</div>
+        <div class="h4 mb-0" data-testid="stat-active-deals">{{ active_deals }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="small text-muted">Open Pipeline Value</div>
+        <div class="h5 mb-0" data-testid="stat-open-pipeline-value">{{ "%.2f"|format(open_pipeline_value) }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="small text-muted">Won Deal Value</div>
+        <div class="h5 mb-0" data-testid="stat-won-deal-value">{{ "%.2f"|format(won_deal_value) }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <h2 class="h6">Recent Leads</h2>
+    {% if recent_leads %}
+    <ul class="list-group">
+      {% for lead in recent_leads %}
+      <li class="list-group-item">
+        <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}">{{ lead.name }}</a>
+        <span class="text-muted small">— {{ lead.status }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-muted">No leads yet.</p>
+    {% endif %}
+  </div>
+  <div class="col-md-4">
+    <h2 class="h6">Recent Deals</h2>
+    {% if recent_deals %}
+    <ul class="list-group">
+      {% for deal in recent_deals %}
+      <li class="list-group-item">
+        <a href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
+        <span class="text-muted small">— {{ deal.stage }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-muted">No deals yet.</p>
+    {% endif %}
+  </div>
+  <div class="col-md-4">
+    <h2 class="h6">Recent Activities</h2>
+    {% if recent_activities %}
+    <ul class="list-group">
+      {% for activity in recent_activities %}
+      <li class="list-group-item">
+        <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+        <span class="text-muted small">— {{ activity.type|capitalize }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-muted">No activities yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-md-6">
+    <h2 class="h6">Overdue Activities</h2>
+    {% if overdue_activities %}
+    <ul class="list-group">
+      {% for activity in overdue_activities %}
+      <li class="list-group-item d-flex justify-content-between">
+        <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+        <span class="text-danger small">{{ activity.due_date }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-muted">Nothing overdue.</p>
+    {% endif %}
+  </div>
+  <div class="col-md-6">
+    <h2 class="h6">Upcoming Activities</h2>
+    {% if upcoming_activities %}
+    <ul class="list-group">
+      {% for activity in upcoming_activities %}
+      <li class="list-group-item d-flex justify-content-between">
+        <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+        <span class="text-muted small">{{ activity.due_date }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-muted">Nothing upcoming.</p>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

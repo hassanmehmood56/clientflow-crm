@@ -19,11 +19,13 @@ from app.models import (
 
 def test_logged_in_client_fixture_is_authenticated(logged_in_client):
     """The fixture itself must actually produce a logged-in session,
-    since every future module's tests depend on it."""
+    since every future module's tests depend on it. Reaching the real
+    dashboard (rather than being redirected to /login) is what proves
+    it, now that M6 replaced the old "Logged in as ..." placeholder."""
     response = logged_in_client.get("/", follow_redirects=True)
 
     assert response.status_code == 200
-    assert b"Logged in as" in response.data
+    assert b"Dashboard" in response.data
 
 
 def test_navbar_renders_brand_and_dashboard_link_when_authenticated(logged_in_client):

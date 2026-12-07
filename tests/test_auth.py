@@ -21,8 +21,10 @@ def test_login_success(client, seeded_user):
     response = _login(client, TEST_USER_EMAIL, TEST_USER_PASSWORD)
 
     assert response.status_code == 200
-    assert b"Logged in as" in response.data
-    assert TEST_USER_EMAIL.encode() in response.data
+    # Landing on the real dashboard (not redirected back to /login) is
+    # what proves the login actually succeeded, now that M6 replaced
+    # the old "Logged in as ..." placeholder page.
+    assert b"Dashboard" in response.data
 
 
 def test_login_invalid_password(client, seeded_user):
@@ -76,8 +78,10 @@ def test_logout_rejects_get(client, seeded_user):
     assert get_response.status_code == 405
 
     # Still logged in -- the rejected GET must not have logged us out.
+    # Reaching the dashboard (rather than being bounced to /login)
+    # proves the session survived.
     still_authenticated_response = client.get("/", follow_redirects=True)
-    assert b"Logged in as" in still_authenticated_response.data
+    assert b"Dashboard" in still_authenticated_response.data
 
 
 def test_session_persistence(client, seeded_user):
@@ -88,7 +92,7 @@ def test_session_persistence(client, seeded_user):
     second_response = client.get("/", follow_redirects=True)
 
     assert second_response.status_code == 200
-    assert b"Logged in as" in second_response.data
+    assert b"Dashboard" in second_response.data
 
 
 def test_protected_route_redirects_when_logged_out(client):
