@@ -180,7 +180,12 @@ class Activity(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     type = db.Column(db.String(20), nullable=False)
-    title = db.Column(db.String(150))
+    # Made required during M5 (Activities Management): the original
+    # Task 1.5 schema left this nullable, but the approved field spec
+    # requires a title. Safe to enforce now -- confirmed zero existing
+    # Activity rows in the real database before this change, so no
+    # backfill or data loss is involved (see the M5 migration review).
+    title = db.Column(db.String(150), nullable=False)
     due_date = db.Column(db.Date, index=True)
     status = db.Column(db.String(20), nullable=False, default="Pending")
     # ON DELETE SET NULL (locked, Task 1.5): deleting a Contact preserves

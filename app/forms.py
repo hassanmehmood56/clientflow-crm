@@ -10,10 +10,18 @@ error messages.
 from decimal import Decimal
 
 from flask_wtf import FlaskForm
-from wtforms import DecimalField, PasswordField, SelectField, StringField, TextAreaField
+from wtforms import (
+    DateField,
+    DecimalField,
+    PasswordField,
+    SelectChoice,
+    SelectField,
+    StringField,
+    TextAreaField,
+)
 from wtforms.validators import DataRequired, Email, InputRequired, Length, NumberRange, Optional
 
-from app.models import DEAL_STAGES, LEAD_PRIORITIES, LEAD_STATUSES
+from app.models import ACTIVITY_STATUSES, ACTIVITY_TYPES, DEAL_STAGES, LEAD_PRIORITIES, LEAD_STATUSES
 
 
 def _strip(value):
@@ -144,3 +152,41 @@ class LeadForm(FlaskForm):
         validators=[DataRequired(message="Choose a status.")],
     )
     notes = TextAreaField("Notes", filters=[_strip], validators=[Optional()])
+
+
+class ActivityForm(FlaskForm):
+    # ACTIVITY_TYPES is stored/validated in lowercase (matching the
+    # database CheckConstraint exactly), but displayed capitalized.
+    # Label differs from value here, so the plain string-choices
+    # pattern used by priority/status/stage above (where label ==
+    # value) does not fit -- passing (value, label) tuples instead
+    # would re-trigger the exact WTForms tuple-choices deprecation
+    # warning fixed in the Leads/Deals milestones. SelectChoice is the
+    # modern, non-deprecated way to give a value a different display
+    # label.
+    type = SelectField(
+        "Type",
+        choices=[SelectChoice(value=value, label=value.capitalize()) for value in ACTIVITY_TYPES],
+        validators=[DataRequired(message="Choose a type.")],
+    )
+    title = StringField(
+        "Title",
+        filters=[_strip],
+        validators=[DataRequired(message="Enter a title."), Length(max=150)],
+    )
+    due_date = DateField("Due date", validators=[Optional()])
+    status = SelectField(
+        "Status",
+        choices=ACTIVITY_STATUSES,
+        default="Pending",
+        validators=[DataRequired(message="Choose a status.")],
+    )
+    # contact_id is genuinely optional (unlike Deal.contact_id, which
+    # is required) -- 0 is a sentinel meaning "no contact", added as
+    # the first choice by app/routes/activities.py alongside the
+    # live-queried real contacts, and converted back to None before
+    # saving. Choices are populated fresh on every GET and POST, same
+    # safety reasoning as Deals' contact dropdown: a stale or deleted
+    # contact id simply will not be in the current list and is
+    # rejected by WTForms automatically.
+    contact_id = SelectField("Contact", coerce=int, validators=[Optional()])

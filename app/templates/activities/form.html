@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit activity" if activity else "New activity" }} - ClientFlow CRM{% endblock %}
+
+{% block content %}
+<h1 class="h4 mb-3">{{ "Edit activity" if activity else "New activity" }}</h1>
+
+<form method="post" novalidate style="max-width: 520px;">
+  {{ form.hidden_tag() }}
+
+  <div class="row">
+    <div class="col mb-3">
+      {{ form.type.label(class_="form-label") }}
+      {{ form.type(class_="form-select" + (" is-invalid" if form.type.errors else "")) }}
+      {% for error in form.type.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+      {% endfor %}
+    </div>
+    <div class="col mb-3">
+      {{ form.status.label(class_="form-label") }}
+      {{ form.status(class_="form-select" + (" is-invalid" if form.status.errors else "")) }}
+      {% for error in form.status.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="mb-3">
+    {{ form.title.label(class_="form-label") }}
+    {{ form.title(class_="form-control" + (" is-invalid" if form.title.errors else "")) }}
+    {% for error in form.title.errors %}
+      <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+  </div>
+
+  <div class="row">
+    <div class="col mb-3">
+      {{ form.due_date.label(class_="form-label") }}
+      {{ form.due_date(class_="form-control" + (" is-invalid" if form.due_date.errors else "")) }}
+      {% for error in form.due_date.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+      {% endfor %}
+    </div>
+    <div class="col mb-3">
+      {{ form.contact_id.label(class_="form-label") }}
+      {{ form.contact_id(class_="form-select" + (" is-invalid" if form.contact_id.errors else "")) }}
+      {% for error in form.contact_id.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <button type="submit" class="btn btn-primary">
+    {{ "Save changes" if activity else "Create activity" }}
+  </button>
+  <a href="{{ url_for('activities.list_activities') }}" class="btn btn-link">Cancel</a>
+</form>
+{% endblock %}
