@@ -15,7 +15,7 @@ new fixtures added -- conftest.py is not one of this milestone's
 approved files).
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -221,6 +221,47 @@ def test_filter_by_type(logged_in_client, app):
     response = logged_in_client.get("/activities/?type=note")
     assert b"Note Activity" in response.data
     assert b"Call Activity" not in response.data
+
+
+# ---------------------------------------------------------------------------
+# Overdue row highlighting (server-calculated local date, UI refinement
+# correction -- replaces an earlier client-side UTC date check)
+# ---------------------------------------------------------------------------
+
+
+def test_pending_activity_due_yesterday_is_marked_overdue(logged_in_client, app):
+    _make_activity(app, title="Overdue Activity", status="Pending", due_date=date.today() - timedelta(days=1))
+
+    response = logged_in_client.get("/activities/")
+    assert b"cf-row-overdue" in response.data
+
+
+def test_pending_activity_due_today_is_not_marked_overdue(logged_in_client, app):
+    _make_activity(app, title="Due Today Activity", status="Pending", due_date=date.today())
+
+    response = logged_in_client.get("/activities/")
+    assert b"cf-row-overdue" not in response.data
+
+
+def test_pending_activity_due_tomorrow_is_not_marked_overdue(logged_in_client, app):
+    _make_activity(app, title="Due Tomorrow Activity", status="Pending", due_date=date.today() + timedelta(days=1))
+
+    response = logged_in_client.get("/activities/")
+    assert b"cf-row-overdue" not in response.data
+
+
+def test_completed_activity_due_yesterday_is_not_marked_overdue(logged_in_client, app):
+    _make_activity(app, title="Completed Overdue Activity", status="Complete", due_date=date.today() - timedelta(days=1))
+
+    response = logged_in_client.get("/activities/")
+    assert b"cf-row-overdue" not in response.data
+
+
+def test_activity_without_due_date_is_not_marked_overdue(logged_in_client, app):
+    _make_activity(app, title="No Due Date Activity", status="Pending")
+
+    response = logged_in_client.get("/activities/")
+    assert b"cf-row-overdue" not in response.data
 
 
 # ---------------------------------------------------------------------------
