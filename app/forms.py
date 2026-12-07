@@ -7,11 +7,13 @@ from our own page) and server-side validation with friendly per-field
 error messages.
 """
 
-from flask_wtf import FlaskForm
-from wtforms import PasswordField, SelectField, StringField, TextAreaField
-from wtforms.validators import DataRequired, Email, Length, Optional
+from decimal import Decimal
 
-from app.models import LEAD_PRIORITIES, LEAD_STATUSES
+from flask_wtf import FlaskForm
+from wtforms import DecimalField, PasswordField, SelectField, StringField, TextAreaField
+from wtforms.validators import DataRequired, Email, InputRequired, Length, NumberRange, Optional
+
+from app.models import DEAL_STAGES, LEAD_PRIORITIES, LEAD_STATUSES
 
 
 def _strip(value):
@@ -51,6 +53,60 @@ class ContactForm(FlaskForm):
     phone = StringField("Phone", filters=[_strip], validators=[Optional(), Length(max=30)])
     company = StringField("Company", filters=[_strip], validators=[Optional(), Length(max=120)])
     notes = TextAreaField("Notes", filters=[_strip], validators=[Optional()])
+
+
+class DealForm(FlaskForm):
+    title = StringField(
+        "Title",
+        filters=[_strip],
+        validators=[DataRequired(message="Enter a title."), Length(max=150)],
+    )
+    value = DecimalField(
+        "Value",
+        places=2,
+        # InputRequired, not DataRequired: DataRequired treats a
+        # parsed value of 0 as falsy (same as Python's bool(0)) and
+        # would incorrectly reject a genuinely valid $0 deal as
+        # "missing". InputRequired checks whether the field actually
+        # received submitted input, not whether the resulting value
+        # is truthy.
+        #
+        # max=Decimal("99999999.99") matches the largest value that
+        # fits in the deals.value column, Numeric(10, 2) -- 10 total
+        # significant digits, 2 after the decimal point, so at most 8
+        # digits before it. Rejecting anything above that here, at
+        # the form layer, means both SQLite and PostgreSQL behave
+        # identically: SQLite does not enforce NUMERIC precision at
+        # all (it would otherwise silently store an oversized value
+        # in full), while PostgreSQL would raise a DataError on
+        # insert. Catching it before either database ever sees it
+        # avoids that divergence entirely.
+        validators=[
+            InputRequired(message="Enter a value."),
+            NumberRange(
+                min=Decimal("0"),
+                max=Decimal("99999999.99"),
+                message="Value must be between 0 and 99999999.99.",
+            ),
+        ],
+    )
+    stage = SelectField(
+        "Stage",
+        choices=DEAL_STAGES,
+        default="New",
+        validators=[DataRequired(message="Choose a stage.")],
+    )
+    # No choices= here -- contact_id's choices depend on which Contact
+    # rows exist in the database right now, so they cannot be known at
+    # class-definition time. app/routes/deals.py populates
+    # form.contact_id.choices fresh on every request (GET and POST,
+    # for both create and edit) before validating, so a submitted
+    # value is always checked against the current set of contacts.
+    contact_id = SelectField(
+        "Contact",
+        coerce=int,
+        validators=[DataRequired(message="Choose a contact.")],
+    )
 
 
 class LeadForm(FlaskForm):

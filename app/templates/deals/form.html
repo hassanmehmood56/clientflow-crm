@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit deal" if deal else "New deal" }} - ClientFlow CRM{% endblock %}
+
+{% block content %}
+<h1 class="h4 mb-3">{{ "Edit deal" if deal else "New deal" }}</h1>
+
+<form method="post" novalidate style="max-width: 520px;">
+  {{ form.hidden_tag() }}
+
+  <div class="mb-3">
+    {{ form.title.label(class_="form-label") }}
+    {{ form.title(class_="form-control" + (" is-invalid" if form.title.errors else "")) }}
+    {% for error in form.title.errors %}
+      <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+  </div>
+
+  <div class="mb-3">
+    {{ form.contact_id.label(class_="form-label") }}
+    {{ form.contact_id(class_="form-select" + (" is-invalid" if form.contact_id.errors else "")) }}
+    {% for error in form.contact_id.errors %}
+      <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+  </div>
+
+  <div class="row">
+    <div class="col mb-3">
+      {{ form.value.label(class_="form-label") }}
+      {{ form.value(class_="form-control" + (" is-invalid" if form.value.errors else "")) }}
+      {% for error in form.value.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+      {% endfor %}
+    </div>
+    <div class="col mb-3">
+      {{ form.stage.label(class_="form-label") }}
+      {{ form.stage(class_="form-select" + (" is-invalid" if form.stage.errors else "")) }}
+      {% for error in form.stage.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <button type="submit" class="btn btn-primary">
+    {{ "Save changes" if deal else "Create deal" }}
+  </button>
+  <a href="{{ url_for('deals.list_deals') }}" class="btn btn-link">Cancel</a>
+</form>
+{% endblock %}
