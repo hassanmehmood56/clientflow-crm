@@ -1,65 +1,69 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}{{ "Edit contact" if contact else "New contact" }} - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<h1 class="h4 mb-3">{{ "Edit contact" if contact else "New contact" }}</h1>
+<h1 class="page-title mb-4">{{ "Edit contact" if contact else "New contact" }}</h1>
 
-<form method="post" novalidate style="max-width: 520px;">
+<div class="cf-form-card mb-4">
+<form method="post" novalidate>
   {{ form.hidden_tag() }}
 
   {% for field in [form.name, form.email, form.phone, form.company] %}
-  <div class="mb-3">
-    {{ field.label(class_="form-label") }}
-    {{ field(class_="form-control" + (" is-invalid" if field.errors else "")) }}
-    {% for error in field.errors %}
-      <div class="invalid-feedback">{{ error }}</div>
-    {% endfor %}
-  </div>
+    {{ m.render_field(field) }}
   {% endfor %}
 
-  <div class="mb-3">
-    {{ form.notes.label(class_="form-label") }}
-    {{ form.notes(class_="form-control" + (" is-invalid" if form.notes.errors else ""), rows=3) }}
-    {% for error in form.notes.errors %}
-      <div class="invalid-feedback">{{ error }}</div>
-    {% endfor %}
-  </div>
+  {{ m.render_field(form.notes, rows=3) }}
 
-  <button type="submit" class="btn btn-primary">
-    {{ "Save changes" if contact else "Create contact" }}
-  </button>
-  <a href="{{ url_for('contacts.list_contacts') }}" class="btn btn-link">Cancel</a>
+  <div class="cf-form-actions">
+    <button type="submit" class="btn btn-primary">
+      {{ "Save changes" if contact else "Create contact" }}
+    </button>
+    <a href="{{ url_for('contacts.list_contacts') }}" class="btn btn-outline-secondary">Cancel</a>
+  </div>
 </form>
+</div>
 
 {% if contact %}
-<hr class="my-4">
-
-<h2 class="h5">Linked deals</h2>
-{% if contact.deals %}
-<ul class="list-group mb-4">
-  {% for deal in contact.deals %}
-  <li class="list-group-item d-flex justify-content-between">
-    <span>{{ deal.title }}</span>
-    <span class="text-muted">{{ deal.stage }} · {{ deal.value }}</span>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<p class="text-muted">No deals yet for this contact.</p>
-{% endif %}
-
-<h2 class="h5">Linked activities</h2>
-{% if contact.activities %}
-<ul class="list-group">
-  {% for activity in contact.activities %}
-  <li class="list-group-item d-flex justify-content-between">
-    <span>{{ activity.type }} · {{ activity.title or "(no title)" }}</span>
-    <span class="text-muted">{{ activity.status }}</span>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<p class="text-muted">No activities yet for this contact.</p>
-{% endif %}
+<div class="row g-3">
+  <div class="col-md-6">
+    <div class="cf-section-card">
+      <h2 class="cf-section-title">Linked deals</h2>
+      {% if contact.deals %}
+      <div>
+        {% for deal in contact.deals %}
+        <div class="cf-list-item">
+          <a href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
+          <span>{{ m.stage_badge(deal.stage) }} <span class="text-muted">{{ "{:,.2f}".format(deal.value) }}</span></span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      {% call m.empty_state(compact=True) %}
+        <p class="empty-state-text mb-0">No deals yet for this contact.</p>
+      {% endcall %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="cf-section-card">
+      <h2 class="cf-section-title">Linked activities</h2>
+      {% if contact.activities %}
+      <div>
+        {% for activity in contact.activities %}
+        <div class="cf-list-item">
+          <span>{{ m.activity_type_badge(activity.type) }} <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title or "(no title)" }}</a></span>
+          {{ m.activity_status_badge(activity.status) }}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      {% call m.empty_state(compact=True) %}
+        <p class="empty-state-text mb-0">No activities yet for this contact.</p>
+      {% endcall %}
+      {% endif %}
+    </div>
+  </div>
+</div>
 {% endif %}
 {% endblock %}

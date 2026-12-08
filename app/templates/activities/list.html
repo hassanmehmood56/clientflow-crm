@@ -5,7 +5,7 @@
 {% block content %}
 {{ m.page_header("Activities", "Add activity", url_for('activities.new_activity')) }}
 
-<form method="get" class="mb-3 d-flex gap-2 align-items-end">
+<form method="get" class="cf-toolbar">
   <div>
     <select name="status" class="form-select">
       <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
@@ -48,14 +48,25 @@
         <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
       </td>
       <td>{{ m.activity_type_badge(activity.type) }}</td>
-      <td class="cf-due-date{{ ' cf-overdue-marker' if is_overdue else '' }}">{{ activity.due_date or "—" }}</td>
+      <td class="cf-due-date{{ ' cf-overdue-marker' if is_overdue else '' }}">
+        {% if activity.due_date %}{{ m.icon('alert' if is_overdue else 'clock', 14) }}{% endif %}{{ activity.due_date or "—" }}
+      </td>
       <td>{{ m.activity_status_badge(activity.status) }}</td>
-      <td>{{ activity.contact.name if activity.contact else "—" }}</td>
+      <td>
+        {% if activity.contact %}
+        <div class="cf-row-identity">
+          {{ m.avatar(activity.contact.name, 28) }}
+          <a href="{{ url_for('contacts.edit_contact', contact_id=activity.contact.id) }}">{{ activity.contact.name }}</a>
+        </div>
+        {% else %}
+        <span class="text-muted">—</span>
+        {% endif %}
+      </td>
       <td class="text-end">
         <a
           href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}"
           class="btn btn-sm btn-outline-secondary"
-        >Edit</a>
+        >{{ m.icon('edit', 14) }}Edit</a>
         {{ m.delete_button(url_for('activities.delete_activity', activity_id=activity.id), "Delete this activity?") }}
       </td>
     </tr>

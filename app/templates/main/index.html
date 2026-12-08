@@ -1,138 +1,157 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Dashboard - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<h1 class="h4 mb-3">Dashboard</h1>
-
-<div class="row g-3 mb-4">
-  <div class="col-6 col-md-2">
-    <div class="card text-center h-100">
-      <div class="card-body">
-        <div class="small text-muted">Total Contacts</div>
-        <div class="h4 mb-0" data-testid="stat-total-contacts">{{ total_contacts }}</div>
-      </div>
-    </div>
+<div class="cf-dash-header">
+  <div>
+    <h1 class="cf-dash-title">Overview</h1>
+    <p class="cf-dash-subtitle">Here's what's happening across your pipeline today.</p>
   </div>
-  <div class="col-6 col-md-2">
-    <div class="card text-center h-100">
-      <div class="card-body">
-        <div class="small text-muted">Total Leads</div>
-        <div class="h4 mb-0" data-testid="stat-total-leads">{{ total_leads }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col-6 col-md-2">
-    <div class="card text-center h-100">
-      <div class="card-body">
-        <div class="small text-muted">Total Deals</div>
-        <div class="h4 mb-0" data-testid="stat-total-deals">{{ total_deals }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col-6 col-md-2">
-    <div class="card text-center h-100">
-      <div class="card-body">
-        <div class="small text-muted">Active Deals</div>
-        <div class="h4 mb-0" data-testid="stat-active-deals">{{ active_deals }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col-6 col-md-2">
-    <div class="card text-center h-100">
-      <div class="card-body">
-        <div class="small text-muted">Open Pipeline Value</div>
-        <div class="h5 mb-0" data-testid="stat-open-pipeline-value">{{ "%.2f"|format(open_pipeline_value) }}</div>
-      </div>
-    </div>
-  </div>
-  <div class="col-6 col-md-2">
-    <div class="card text-center h-100">
-      <div class="card-body">
-        <div class="small text-muted">Won Deal Value</div>
-        <div class="h5 mb-0" data-testid="stat-won-deal-value">{{ "%.2f"|format(won_deal_value) }}</div>
-      </div>
-    </div>
+  <div class="cf-dash-header-aside">
+    <span class="cf-dash-date">{{ m.icon('calendar', 16) }}{{ today.strftime("%B %d, %Y") }}</span>
+    <form method="get" action="{{ url_for('contacts.list_contacts') }}" class="cf-dash-search" role="search">
+      {{ m.icon('search', 16) }}
+      <input type="text" name="q" class="cf-dash-search-input" placeholder="Search contacts...">
+    </form>
   </div>
 </div>
 
-<div class="row g-3 mb-4">
-  <div class="col-md-4">
-    <h2 class="h6">Recent Leads</h2>
+<div class="cf-kpi-grid">
+  {{ m.kpi_card("Total Contacts", total_contacts, "contacts", "indigo", "People in your CRM", "stat-total-contacts") }}
+  {{ m.kpi_card("Total Leads", total_leads, "leads", "blue", "Prospects being worked", "stat-total-leads") }}
+  {{ m.kpi_card("Total Deals", total_deals, "deals", "amber", "All deals, every stage", "stat-total-deals") }}
+  {{ m.kpi_card("Active Deals", active_deals, "pipeline", "green", "New, Qualified or Proposal", "stat-active-deals") }}
+</div>
+
+<div class="cf-section-heading">Sales performance</div>
+<div class="cf-sales-grid">
+  <div class="cf-sales-value-card">
+    <div class="cf-kpi-icon cf-kpi-icon--indigo">{{ m.icon('pipeline', 20) }}</div>
+    <div class="cf-kpi-body">
+      <div class="cf-kpi-label">Open Pipeline Value</div>
+      <div class="cf-kpi-value" data-testid="stat-open-pipeline-value">{{ m.currency(open_pipeline_value) }}</div>
+      <div class="cf-kpi-description">New, Qualified and Proposal deals</div>
+    </div>
+  </div>
+  <div class="cf-sales-value-card">
+    <div class="cf-kpi-icon cf-kpi-icon--green">{{ m.icon('trophy', 20) }}</div>
+    <div class="cf-kpi-body">
+      <div class="cf-kpi-label">Won Deal Value</div>
+      <div class="cf-kpi-value" data-testid="stat-won-deal-value">{{ m.currency(won_deal_value) }}</div>
+      <div class="cf-kpi-description">Closed-won deals</div>
+    </div>
+  </div>
+  <div class="cf-stage-distribution">
+    <div class="cf-kpi-label mb-2">Deal stage distribution</div>
+    {% if total_deals %}
+      {% for stage, count in deal_stage_counts.items() %}
+        {{ m.stage_bar(stage, count, total_deals) }}
+      {% endfor %}
+    {% else %}
+      {% call m.empty_state(compact=True) %}
+        <p class="empty-state-text mb-0">No deals yet.</p>
+      {% endcall %}
+    {% endif %}
+  </div>
+</div>
+
+<div class="cf-section-heading">Recent activity</div>
+<div class="cf-recent-grid">
+  <div class="cf-section-card">
+    <h2 class="cf-section-title">Recent Leads</h2>
     {% if recent_leads %}
-    <ul class="list-group">
+    <ul class="cf-timeline">
       {% for lead in recent_leads %}
-      <li class="list-group-item">
+      <li class="cf-timeline-item">
         <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}">{{ lead.name }}</a>
-        <span class="text-muted small">— {{ lead.status }}</span>
+        {{ m.lead_status_badge(lead.status) }}
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-muted">No leads yet.</p>
+    {% call m.empty_state(compact=True) %}
+      <p class="empty-state-text mb-0">No leads yet.</p>
+    {% endcall %}
     {% endif %}
   </div>
-  <div class="col-md-4">
-    <h2 class="h6">Recent Deals</h2>
+  <div class="cf-section-card">
+    <h2 class="cf-section-title">Recent Deals</h2>
     {% if recent_deals %}
-    <ul class="list-group">
+    <ul class="cf-timeline">
       {% for deal in recent_deals %}
-      <li class="list-group-item">
+      <li class="cf-timeline-item">
         <a href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
-        <span class="text-muted small">— {{ deal.stage }}</span>
+        {{ m.stage_badge(deal.stage) }}
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-muted">No deals yet.</p>
+    {% call m.empty_state(compact=True) %}
+      <p class="empty-state-text mb-0">No deals yet.</p>
+    {% endcall %}
     {% endif %}
   </div>
-  <div class="col-md-4">
-    <h2 class="h6">Recent Activities</h2>
+  <div class="cf-section-card">
+    <h2 class="cf-section-title">Recent Activities</h2>
     {% if recent_activities %}
-    <ul class="list-group">
+    <ul class="cf-timeline">
       {% for activity in recent_activities %}
-      <li class="list-group-item">
+      <li class="cf-timeline-item">
         <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
-        <span class="text-muted small">— {{ activity.type|capitalize }}</span>
+        {{ m.activity_type_badge(activity.type) }}
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-muted">No activities yet.</p>
+    {% call m.empty_state(compact=True) %}
+      <p class="empty-state-text mb-0">No activities yet.</p>
+    {% endcall %}
     {% endif %}
   </div>
 </div>
 
+<div class="cf-section-heading">Follow-ups</div>
 <div class="row g-3">
   <div class="col-md-6">
-    <h2 class="h6">Overdue Activities</h2>
-    {% if overdue_activities %}
-    <ul class="list-group">
-      {% for activity in overdue_activities %}
-      <li class="list-group-item d-flex justify-content-between">
-        <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
-        <span class="text-danger small">{{ activity.due_date }}</span>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="text-muted">Nothing overdue.</p>
-    {% endif %}
+    <div class="cf-section-card">
+      <h2 class="cf-section-title">Overdue Activities</h2>
+      {% if overdue_activities %}
+      <ul class="cf-followup-list">
+        {% for activity in overdue_activities %}
+        <li class="cf-followup-item cf-followup-item--overdue">
+          {{ m.icon('alert', 15) }}
+          <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+          <span class="cf-followup-date cf-overdue-marker">{{ activity.due_date }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% call m.empty_state(compact=True) %}
+        <p class="empty-state-text mb-0">Nothing overdue.</p>
+      {% endcall %}
+      {% endif %}
+    </div>
   </div>
   <div class="col-md-6">
-    <h2 class="h6">Upcoming Activities</h2>
-    {% if upcoming_activities %}
-    <ul class="list-group">
-      {% for activity in upcoming_activities %}
-      <li class="list-group-item d-flex justify-content-between">
-        <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
-        <span class="text-muted small">{{ activity.due_date }}</span>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="text-muted">Nothing upcoming.</p>
-    {% endif %}
+    <div class="cf-section-card">
+      <h2 class="cf-section-title">Upcoming Activities</h2>
+      {% if upcoming_activities %}
+      <ul class="cf-followup-list">
+        {% for activity in upcoming_activities %}
+        <li class="cf-followup-item">
+          {{ m.icon('clock', 15) }}
+          <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+          <span class="cf-followup-date text-muted">{{ activity.due_date }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% call m.empty_state(compact=True) %}
+        <p class="empty-state-text mb-0">Nothing upcoming.</p>
+      {% endcall %}
+      {% endif %}
+    </div>
   </div>
 </div>
 {% endblock %}

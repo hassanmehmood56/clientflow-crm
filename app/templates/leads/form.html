@@ -1,12 +1,13 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}{{ "Edit lead" if lead else "New lead" }} - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-start mb-3">
-  <h1 class="h4 mb-0">{{ "Edit lead" if lead else "New lead" }}</h1>
+<div class="d-flex justify-content-between align-items-start mb-4 flex-wrap gap-2">
+  <h1 class="page-title">{{ "Edit lead" if lead else "New lead" }}</h1>
   {% if lead %}
     {% if lead.is_converted %}
-      <span class="badge bg-success">Converted</span>
+      <span class="badge-soft badge-soft-success">Converted</span>
     {% else %}
       <form
         method="post"
@@ -20,47 +21,27 @@
   {% endif %}
 </div>
 
-<form method="post" novalidate style="max-width: 520px;">
+<div class="cf-form-card">
+<form method="post" novalidate>
   {{ form.hidden_tag() }}
 
   {% for field in [form.name, form.email, form.phone, form.company, form.source] %}
-  <div class="mb-3">
-    {{ field.label(class_="form-label") }}
-    {{ field(class_="form-control" + (" is-invalid" if field.errors else "")) }}
-    {% for error in field.errors %}
-      <div class="invalid-feedback">{{ error }}</div>
-    {% endfor %}
-  </div>
+    {{ m.render_field(field) }}
   {% endfor %}
 
   <div class="row">
-    <div class="col mb-3">
-      {{ form.priority.label(class_="form-label") }}
-      {{ form.priority(class_="form-select" + (" is-invalid" if form.priority.errors else "")) }}
-      {% for error in form.priority.errors %}
-        <div class="invalid-feedback">{{ error }}</div>
-      {% endfor %}
-    </div>
-    <div class="col mb-3">
-      {{ form.status.label(class_="form-label") }}
-      {{ form.status(class_="form-select" + (" is-invalid" if form.status.errors else "")) }}
-      {% for error in form.status.errors %}
-        <div class="invalid-feedback">{{ error }}</div>
-      {% endfor %}
-    </div>
+    <div class="col-12 col-sm-6">{{ m.render_field(form.priority) }}</div>
+    <div class="col-12 col-sm-6">{{ m.render_field(form.status) }}</div>
   </div>
 
-  <div class="mb-3">
-    {{ form.notes.label(class_="form-label") }}
-    {{ form.notes(class_="form-control" + (" is-invalid" if form.notes.errors else ""), rows=3) }}
-    {% for error in form.notes.errors %}
-      <div class="invalid-feedback">{{ error }}</div>
-    {% endfor %}
-  </div>
+  {{ m.render_field(form.notes, rows=3) }}
 
-  <button type="submit" class="btn btn-primary">
-    {{ "Save changes" if lead else "Create lead" }}
-  </button>
-  <a href="{{ url_for('leads.list_leads') }}" class="btn btn-link">Cancel</a>
+  <div class="cf-form-actions">
+    <button type="submit" class="btn btn-primary">
+      {{ "Save changes" if lead else "Create lead" }}
+    </button>
+    <a href="{{ url_for('leads.list_leads') }}" class="btn btn-outline-secondary">Cancel</a>
+  </div>
 </form>
+</div>
 {% endblock %}

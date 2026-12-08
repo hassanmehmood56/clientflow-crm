@@ -1,21 +1,13 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Leads - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h4 mb-0">Leads</h1>
-  <a href="{{ url_for('leads.new_lead') }}" class="btn btn-primary">Add lead</a>
-</div>
+{{ m.page_header("Leads", "Add lead", url_for('leads.new_lead')) }}
 
-<form method="get" class="mb-3 d-flex gap-2 flex-wrap align-items-end">
-  <div>
-    <input
-      type="text"
-      name="q"
-      value="{{ query_text }}"
-      class="form-control"
-      placeholder="Search by name or company"
-    >
+<form method="get" class="cf-toolbar">
+  <div style="max-width: 280px;">
+    {{ m.search_field("q", query_text, "Search by name or company") }}
   </div>
   <div>
     <select name="status" class="form-select">
@@ -39,13 +31,14 @@
 </form>
 
 {% if leads %}
+<div class="cf-table-card cf-table-scroll">
 <table class="table table-hover align-middle">
   <thead>
     <tr>
-      <th>Name</th>
-      <th>Company</th>
+      <th>Lead</th>
       <th>Status</th>
       <th>Priority</th>
+      <th>Source</th>
       <th></th>
       <th></th>
     </tr>
@@ -54,46 +47,49 @@
     {% for lead in leads %}
     <tr>
       <td>
-        <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}">{{ lead.name }}</a>
+        <div class="cf-row-identity">
+          {{ m.avatar(lead.name) }}
+          <div class="cf-row-identity-text">
+            <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}">{{ lead.name }}</a>
+            <div class="cf-row-identity-sub">{{ lead.company or "—" }}</div>
+          </div>
+        </div>
       </td>
-      <td>{{ lead.company or "—" }}</td>
-      <td>{{ lead.status }}</td>
-      <td>{{ lead.priority }}</td>
+      <td>{{ m.lead_status_badge(lead.status) }}</td>
+      <td>{{ m.priority_badge(lead.priority) }}</td>
+      <td class="text-muted">{{ lead.source or "—" }}</td>
       <td>
         {% if lead.is_converted %}
-          <span class="badge bg-success">Converted</span>
+          <span class="badge-soft badge-soft-success">Converted</span>
         {% endif %}
       </td>
       <td class="text-end">
         <a
           href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}"
           class="btn btn-sm btn-outline-secondary"
-        >Edit</a>
-        <form
-          method="post"
-          action="{{ url_for('leads.delete_lead', lead_id=lead.id) }}"
-          class="d-inline"
-          onsubmit="return confirm('Delete this lead?');"
-        >
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-        </form>
+        >{{ m.icon('edit', 14) }}Edit</a>
+        {{ m.delete_button(url_for('leads.delete_lead', lead_id=lead.id), "Delete this lead?") }}
       </td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
   {% if query_text or status_filter or priority_filter %}
-    <p class="text-muted">
-      No leads match your search or filters.
-      <a href="{{ url_for('leads.list_leads') }}">Clear search and filters</a>
-    </p>
+    {% call m.empty_state() %}
+      <p class="empty-state-text">
+        No leads match your search or filters.
+        <a href="{{ url_for('leads.list_leads') }}">Clear search and filters</a>
+      </p>
+    {% endcall %}
   {% else %}
-    <p class="text-muted">
-      No leads yet.
-      <a href="{{ url_for('leads.new_lead') }}">Add your first lead</a>.
-    </p>
+    {% call m.empty_state() %}
+      <p class="empty-state-text">
+        No leads yet.
+        <a href="{{ url_for('leads.new_lead') }}">Add your first lead</a>.
+      </p>
+    {% endcall %}
   {% endif %}
 {% endif %}
 {% endblock %}

@@ -222,6 +222,33 @@ def test_dashboard_completed_activities_excluded_from_both_sections(logged_in_cl
 
 
 # ---------------------------------------------------------------------------
+# Deal stage distribution (UI redesign addition -- real per-stage counts)
+# ---------------------------------------------------------------------------
+
+
+def test_dashboard_stage_distribution_reflects_actual_counts(logged_in_client, make_contact, app):
+    contact_id = make_contact(name="Stage Distribution Contact")
+    _make_deal(app, contact_id, title="New Deal", stage="New", value=Decimal("100.00"))
+    _make_deal(app, contact_id, title="Qualified Deal", stage="Qualified", value=Decimal("100.00"))
+    _make_deal(app, contact_id, title="Second New Deal", stage="New", value=Decimal("100.00"))
+    _make_deal(app, contact_id, title="Lost Deal", stage="Lost", value=Decimal("100.00"))
+
+    response = logged_in_client.get("/")
+    html = response.get_data(as_text=True)
+
+    assert 'data-testid="stage-count-New">2<' in html
+    assert 'data-testid="stage-count-Qualified">1<' in html
+    assert 'data-testid="stage-count-Proposal">0<' in html
+    assert 'data-testid="stage-count-Won">0<' in html
+    assert 'data-testid="stage-count-Lost">1<' in html
+
+
+def test_dashboard_stage_distribution_empty_state_with_no_deals(logged_in_client):
+    response = logged_in_client.get("/")
+    assert b"No deals yet." in response.data
+
+
+# ---------------------------------------------------------------------------
 # 9. Empty states
 # ---------------------------------------------------------------------------
 

@@ -33,6 +33,14 @@ Activity date rules:
   everywhere else it's used in the app), so date.today() is the
   natural, dependency-free comparison -- no new convention
   introduced.
+
+Deal stage distribution (UI redesign addition):
+- deal_stage_counts is a plain {stage: count} dict, one real
+  Deal.query.filter(...).count() per entry in the existing
+  DEAL_STAGES tuple -- no new table, column, or business rule, just
+  an additional read-only aggregation of data already on the Deal
+  model, for the dashboard's stage-distribution display. Order
+  matches DEAL_STAGES so the template can iterate it directly.
 """
 
 from datetime import date
@@ -41,7 +49,7 @@ from decimal import Decimal
 from flask import Blueprint, render_template
 from flask_login import login_required
 
-from app.models import Activity, Contact, Deal, Lead
+from app.models import Activity, Contact, Deal, DEAL_STAGES, Lead
 
 main_bp = Blueprint("main", __name__)
 
@@ -67,6 +75,10 @@ def index():
 
     open_pipeline_value = _sum_deal_values(_ACTIVE_DEAL_STAGES)
     won_deal_value = _sum_deal_values(("Won",))
+
+    deal_stage_counts = {
+        stage: Deal.query.filter(Deal.stage == stage).count() for stage in DEAL_STAGES
+    }
 
     recent_leads = Lead.query.order_by(Lead.created_at.desc()).limit(5).all()
     recent_deals = Deal.query.order_by(Deal.created_at.desc()).limit(5).all()
@@ -95,12 +107,14 @@ def index():
 
     return render_template(
         "main/index.html",
+        today=today,
         total_contacts=total_contacts,
         total_leads=total_leads,
         total_deals=total_deals,
         active_deals=active_deals,
         open_pipeline_value=open_pipeline_value,
         won_deal_value=won_deal_value,
+        deal_stage_counts=deal_stage_counts,
         recent_leads=recent_leads,
         recent_deals=recent_deals,
         recent_activities=recent_activities,
