@@ -3,66 +3,69 @@
 {% block title %}Contacts - ClientFlow CRM{% endblock %}
 
 {% block content %}
-{{ m.page_header("Contacts", "Add contact", url_for('contacts.new_contact')) }}
+{% set count = contacts|length %}
+{% call m.page_header("Contacts", ("Showing " ~ count ~ (" match" if count == 1 else " matches") ~ " for “" ~ query_text ~ "”") if query_text else (count ~ (" person" if count == 1 else " people") ~ " in your relationship directory"), "Directory") %}
+  <a href="{{ url_for('contacts.new_contact') }}" class="btn cf-btn cf-btn--primary">{{ m.icon('plus', 16) }}<span>Add contact</span></a>
+{% endcall %}
 
-<form method="get" class="cf-toolbar">
-  <div style="max-width: 320px;">
+<div class="cf-toolbar cf-reveal" style="--i: 1;">
+  <form method="get" class="cf-toolbar__form" role="search">
     {{ m.search_field("q", query_text, "Search by name or company") }}
-  </div>
-  <button type="submit" class="btn btn-outline-secondary">Search</button>
-</form>
+    <button type="submit" class="btn cf-btn cf-btn--glass">Search</button>
+    {% if query_text %}
+      <a href="{{ url_for('contacts.list_contacts') }}" class="btn cf-btn cf-btn--ghost">{{ m.icon('close', 14) }}<span>Clear</span></a>
+    {% endif %}
+  </form>
+</div>
 
 {% if contacts %}
-<div class="cf-table-card cf-table-scroll">
-<table class="table table-hover align-middle">
-  <thead>
-    <tr>
-      <th>Contact</th>
-      <th>Email</th>
-      <th>Phone</th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for contact in contacts %}
-    <tr>
-      <td>
-        <div class="cf-row-identity">
-          {{ m.avatar(contact.name) }}
-          <div class="cf-row-identity-text">
-            <a href="{{ url_for('contacts.edit_contact', contact_id=contact.id) }}">{{ contact.name }}</a>
-            <div class="cf-row-identity-sub">{{ contact.company or "—" }}</div>
-          </div>
-        </div>
-      </td>
-      <td class="text-muted">{{ contact.email or "—" }}</td>
-      <td class="text-muted">{{ contact.phone or "—" }}</td>
-      <td class="text-end">
-        <a
-          href="{{ url_for('contacts.edit_contact', contact_id=contact.id) }}"
-          class="btn btn-sm btn-outline-secondary"
-        >{{ m.icon('edit', 14) }}Edit</a>
-        {{ m.delete_button(url_for('contacts.delete_contact', contact_id=contact.id), "Delete this contact?") }}
-      </td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<div class="cf-table-panel cf-reveal" style="--i: 2;">
+  <table class="cf-table cf-table--stack">
+    <thead>
+      <tr>
+        <th scope="col">Contact</th>
+        <th scope="col">Email</th>
+        <th scope="col">Phone</th>
+        <th scope="col">Company</th>
+        <th scope="col">Added</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for contact in contacts %}
+      <tr>
+        <td data-label="Contact">
+          {{ m.identity(contact.name, contact.email or "No email on file", url_for('contacts.edit_contact', contact_id=contact.id)) }}
+        </td>
+        <td data-label="Email">
+          {% if contact.email %}<a class="cf-meta-link" href="mailto:{{ contact.email }}">{{ m.icon('mail', 14) }}{{ contact.email }}</a>{% else %}<span class="cf-muted">—</span>{% endif %}
+        </td>
+        <td data-label="Phone">
+          {% if contact.phone %}<a class="cf-meta-link" href="tel:{{ contact.phone }}">{{ m.icon('phone', 14) }}{{ contact.phone }}</a>{% else %}<span class="cf-muted">—</span>{% endif %}
+        </td>
+        <td data-label="Company">
+          {% if contact.company %}<span class="cf-company">{{ m.icon('building', 14) }}{{ contact.company }}</span>{% else %}<span class="cf-muted">—</span>{% endif %}
+        </td>
+        <td data-label="Added" class="cf-muted cf-nowrap">{{ contact.created_at.strftime("%b %d, %Y") }}</td>
+        <td class="cf-table__actions">
+          {{ m.edit_button(url_for('contacts.edit_contact', contact_id=contact.id), "Edit " ~ contact.name) }}
+          {{ m.delete_button(url_for('contacts.delete_contact', contact_id=contact.id), "Delete this contact?", "Delete", icon_only=True) }}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% else %}
   {% if query_text %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No contacts match "{{ query_text }}".
-        <a href="{{ url_for('contacts.list_contacts') }}">Clear search</a>
-      </p>
+    {% call m.empty_state(icon_name='search') %}
+      <p class="cf-empty__title">No contacts match "{{ query_text }}".</p>
+      <p class="cf-empty__text">Try a different name or company. <a href="{{ url_for('contacts.list_contacts') }}">Clear search</a></p>
     {% endcall %}
   {% else %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No contacts yet.
-        <a href="{{ url_for('contacts.new_contact') }}">Add your first contact</a>.
-      </p>
+    {% call m.empty_state(icon_name='contacts') %}
+      <p class="cf-empty__title">No contacts yet.</p>
+      <p class="cf-empty__text"><a href="{{ url_for('contacts.new_contact') }}">Add your first contact</a> to start building your directory.</p>
     {% endcall %}
   {% endif %}
 {% endif %}

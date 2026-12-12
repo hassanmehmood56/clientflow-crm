@@ -3,26 +3,71 @@
 {% block title %}{{ "Edit deal" if deal else "New deal" }} - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<h1 class="page-title mb-4">{{ "Edit deal" if deal else "New deal" }}</h1>
+{{ m.page_header("Edit deal" if deal else "New deal",
+                 "Move this opportunity through the pipeline." if deal else "Create an opportunity linked to one of your contacts.",
+                 back_url=url_for('deals.list_deals'), back_label="Deals") }}
 
-<div class="cf-form-card">
-<form method="post" novalidate>
-  {{ form.hidden_tag() }}
+<div class="cf-form-layout">
+  <div class="cf-form-card cf-reveal" style="--i: 1;">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
 
-  {{ m.render_field(form.title) }}
-  {{ m.render_field(form.contact_id) }}
+      {% call m.form_section("Opportunity", "What is being sold, and to whom", 1) %}
+        {{ m.render_field(form.title, icon_name='deals', placeholder="e.g. Annual platform renewal") }}
+        {{ m.render_field(form.contact_id, hint="Every deal must be linked to a contact.") }}
+      {% endcall %}
 
-  <div class="row">
-    <div class="col-12 col-sm-6">{{ m.render_field(form.value) }}</div>
-    <div class="col-12 col-sm-6">{{ m.render_field(form.stage) }}</div>
+      {% call m.form_section("Value & stage", "Where the deal stands today", 2) %}
+        <div class="cf-field-grid">
+          {{ m.render_field(form.value, icon_name='money', hint="Between 0 and 99,999,999.99.") }}
+          {{ m.render_field(form.stage) }}
+        </div>
+      {% endcall %}
+
+      <div class="cf-form-actions">
+        <a href="{{ url_for('deals.list_deals') }}" class="btn cf-btn cf-btn--ghost">Cancel</a>
+        <button type="submit" class="btn cf-btn cf-btn--primary">{{ m.icon('check', 16) }}<span>{{ "Save changes" if deal else "Create deal" }}</span></button>
+      </div>
+    </form>
   </div>
 
-  <div class="cf-form-actions">
-    <button type="submit" class="btn btn-primary">
-      {{ "Save changes" if deal else "Create deal" }}
-    </button>
-    <a href="{{ url_for('deals.list_deals') }}" class="btn btn-outline-secondary">Cancel</a>
-  </div>
-</form>
+  <aside class="cf-form-aside">
+    {% if deal %}
+    <div class="cf-panel cf-profile cf-reveal" style="--i: 2;">
+      <span class="cf-deal-cell__icon cf-deal-cell__icon--lg cf-tone-amber">{{ m.icon('deals', 24) }}</span>
+      <div class="cf-profile__name">{{ deal.title }}</div>
+      <div class="cf-profile__value">{{ "{:,.2f}".format(deal.value) }}</div>
+      <div class="cf-profile__chips">{{ m.stage_badge(deal.stage) }}</div>
+      <div class="cf-stage-track" aria-label="Stage progress">
+        {% set order = ["New", "Qualified", "Proposal", "Won"] %}
+        {% for step in order %}
+          {% set reached = (order.index(deal.stage) >= loop.index0) if deal.stage in order else (deal.stage == "Lost") %}
+          <div class="cf-stage-track__step{{ ' is-on' if reached }}{{ ' is-lost' if deal.stage == 'Lost' }}">
+            <i></i><span>{{ "Lost" if (deal.stage == "Lost" and loop.last) else step }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      <dl class="cf-profile__facts">
+        <div><dt>Contact</dt><dd><a href="{{ url_for('contacts.edit_contact', contact_id=deal.contact.id) }}">{{ deal.contact.name }}</a></dd></div>
+        <div><dt>Created</dt><dd>{{ deal.created_at.strftime("%b %d, %Y") }}</dd></div>
+      </dl>
+    </div>
+    <div class="cf-panel cf-panel--danger cf-reveal" style="--i: 3;">
+      {{ m.panel_head("Delete deal", None, "trash", "coral") }}
+      {{ m.delete_button(url_for('deals.delete_deal', deal_id=deal.id), "Delete this deal?", "Delete deal") }}
+    </div>
+    {% else %}
+    <div class="cf-panel cf-tips cf-reveal" style="--i: 2;">
+      {{ m.panel_head("Pipeline stages", None, "pipeline", "blue") }}
+      <ol class="cf-stage-legend">
+        <li>{{ m.stage_badge("New") }}<span>Just identified</span></li>
+        <li>{{ m.stage_badge("Qualified") }}<span>Real need confirmed</span></li>
+        <li>{{ m.stage_badge("Proposal") }}<span>Offer sent</span></li>
+        <li>{{ m.stage_badge("Won") }}<span>Closed and won</span></li>
+        <li>{{ m.stage_badge("Lost") }}<span>Closed, not won</span></li>
+      </ol>
+    </div>
+    {% endif %}
+  </aside>
 </div>
 {% endblock %}

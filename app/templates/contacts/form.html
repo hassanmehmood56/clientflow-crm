@@ -3,67 +3,109 @@
 {% block title %}{{ "Edit contact" if contact else "New contact" }} - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<h1 class="page-title mb-4">{{ "Edit contact" if contact else "New contact" }}</h1>
+{{ m.page_header("Edit contact" if contact else "New contact",
+                 "Update this person's details and see everything linked to them." if contact else "Add a person to your relationship directory.",
+                 back_url=url_for('contacts.list_contacts'), back_label="Contacts") }}
 
-<div class="cf-form-card mb-4">
-<form method="post" novalidate>
-  {{ form.hidden_tag() }}
+<div class="cf-form-layout">
+  <div class="cf-form-card cf-reveal" style="--i: 1;">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
 
-  {% for field in [form.name, form.email, form.phone, form.company] %}
-    {{ m.render_field(field) }}
-  {% endfor %}
+      {% call m.form_section("Identity", "Who this contact is", 1) %}
+        {{ m.render_field(form.name, icon_name='user', placeholder="e.g. Amelia Carter") }}
+        {{ m.render_field(form.company, icon_name='building', placeholder="Company or organisation") }}
+      {% endcall %}
 
-  {{ m.render_field(form.notes, rows=3) }}
+      {% call m.form_section("Reach", "How to get in touch", 2) %}
+        <div class="cf-field-grid">
+          {{ m.render_field(form.email, icon_name='mail', placeholder="name@company.com") }}
+          {{ m.render_field(form.phone, icon_name='phone', placeholder="Phone number") }}
+        </div>
+      {% endcall %}
 
-  <div class="cf-form-actions">
-    <button type="submit" class="btn btn-primary">
-      {{ "Save changes" if contact else "Create contact" }}
-    </button>
-    <a href="{{ url_for('contacts.list_contacts') }}" class="btn btn-outline-secondary">Cancel</a>
+      {% call m.form_section("Notes", "Context worth remembering", 3) %}
+        {{ m.render_field(form.notes, rows=4, placeholder="Background, preferences, next steps…") }}
+      {% endcall %}
+
+      <div class="cf-form-actions">
+        <a href="{{ url_for('contacts.list_contacts') }}" class="btn cf-btn cf-btn--ghost">Cancel</a>
+        <button type="submit" class="btn cf-btn cf-btn--primary">{{ m.icon('check', 16) }}<span>{{ "Save changes" if contact else "Create contact" }}</span></button>
+      </div>
+    </form>
   </div>
-</form>
-</div>
 
-{% if contact %}
-<div class="row g-3">
-  <div class="col-md-6">
-    <div class="cf-section-card">
-      <h2 class="cf-section-title">Linked deals</h2>
+  <aside class="cf-form-aside">
+    {% if contact %}
+    <div class="cf-panel cf-profile cf-reveal" style="--i: 2;">
+      {{ m.avatar(contact.name, 56) }}
+      <div class="cf-profile__name">{{ contact.name }}</div>
+      <div class="cf-profile__sub">{{ contact.company or "No company" }}</div>
+      <dl class="cf-profile__facts">
+        <div><dt>Added</dt><dd>{{ contact.created_at.strftime("%b %d, %Y") }}</dd></div>
+        <div><dt>Updated</dt><dd>{{ contact.updated_at.strftime("%b %d, %Y") }}</dd></div>
+        <div><dt>Deals</dt><dd>{{ contact.deals|length }}</dd></div>
+        <div><dt>Activities</dt><dd>{{ contact.activities|length }}</dd></div>
+      </dl>
+    </div>
+
+    <div class="cf-panel cf-reveal" style="--i: 3;">
+      {{ m.panel_head("Linked deals", None, "deals", "amber") }}
       {% if contact.deals %}
-      <div>
+      <ul class="cf-rows">
         {% for deal in contact.deals %}
-        <div class="cf-list-item">
-          <a href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
-          <span>{{ m.stage_badge(deal.stage) }} <span class="text-muted">{{ "{:,.2f}".format(deal.value) }}</span></span>
-        </div>
+        <li class="cf-rows__item">
+          <div class="cf-rows__main">
+            <a class="cf-rows__title" href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
+            <span class="cf-rows__sub">{{ "{:,.2f}".format(deal.value) }}</span>
+          </div>
+          {{ m.stage_badge(deal.stage) }}
+        </li>
         {% endfor %}
-      </div>
+      </ul>
       {% else %}
-      {% call m.empty_state(compact=True) %}
-        <p class="empty-state-text mb-0">No deals yet for this contact.</p>
-      {% endcall %}
+        {% call m.empty_state(compact=True, icon_name='deals') %}
+          <p class="cf-empty__text">No deals yet for this contact.</p>
+        {% endcall %}
       {% endif %}
     </div>
-  </div>
-  <div class="col-md-6">
-    <div class="cf-section-card">
-      <h2 class="cf-section-title">Linked activities</h2>
+
+    <div class="cf-panel cf-reveal" style="--i: 4;">
+      {{ m.panel_head("Linked activities", None, "activities", "violet") }}
       {% if contact.activities %}
-      <div>
+      <ul class="cf-rows">
         {% for activity in contact.activities %}
-        <div class="cf-list-item">
-          <span>{{ m.activity_type_badge(activity.type) }} <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title or "(no title)" }}</a></span>
+        <li class="cf-rows__item">
+          {{ m.type_icon(activity.type, 28) }}
+          <div class="cf-rows__main">
+            <a class="cf-rows__title" href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title or "(no title)" }}</a>
+            <span class="cf-rows__sub">{{ activity.due_date or "No due date" }}</span>
+          </div>
           {{ m.activity_status_badge(activity.status) }}
-        </div>
+        </li>
         {% endfor %}
-      </div>
+      </ul>
       {% else %}
-      {% call m.empty_state(compact=True) %}
-        <p class="empty-state-text mb-0">No activities yet for this contact.</p>
-      {% endcall %}
+        {% call m.empty_state(compact=True, icon_name='activities') %}
+          <p class="cf-empty__text">No activities yet for this contact.</p>
+        {% endcall %}
       {% endif %}
     </div>
-  </div>
+
+    <div class="cf-panel cf-panel--danger cf-reveal" style="--i: 5;">
+      {{ m.panel_head("Delete contact", "Blocked while deals or a converted lead reference this contact. Linked activities are kept.", "trash", "coral") }}
+      {{ m.delete_button(url_for('contacts.delete_contact', contact_id=contact.id), "Delete this contact?", "Delete contact") }}
+    </div>
+    {% else %}
+    <div class="cf-panel cf-tips cf-reveal" style="--i: 2;">
+      {{ m.panel_head("Good to know", None, "info", "blue") }}
+      <ul class="cf-tips__list">
+        <li>{{ m.icon('check', 14) }}Only the name is required — everything else can be added later.</li>
+        <li>{{ m.icon('check', 14) }}Email addresses are stored in lowercase.</li>
+        <li>{{ m.icon('check', 14) }}Deals and activities can be linked to this contact once it exists.</li>
+      </ul>
+    </div>
+    {% endif %}
+  </aside>
 </div>
-{% endif %}
 {% endblock %}

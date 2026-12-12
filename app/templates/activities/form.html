@@ -3,30 +3,63 @@
 {% block title %}{{ "Edit activity" if activity else "New activity" }} - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<h1 class="page-title mb-4">{{ "Edit activity" if activity else "New activity" }}</h1>
+{{ m.page_header("Edit activity" if activity else "New activity",
+                 "Update the details or mark it complete." if activity else "Plan a call, meeting, task or note.",
+                 back_url=url_for('activities.list_activities'), back_label="Activities") }}
 
-<div class="cf-form-card">
-<form method="post" novalidate>
-  {{ form.hidden_tag() }}
+<div class="cf-form-layout">
+  <div class="cf-form-card cf-reveal" style="--i: 1;">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
 
-  <div class="row">
-    <div class="col-12 col-sm-6">{{ m.render_field(form.type) }}</div>
-    <div class="col-12 col-sm-6">{{ m.render_field(form.status) }}</div>
+      {% call m.form_section("What", "Type and title of the activity", 1) %}
+        <div class="cf-field-grid">
+          {{ m.render_field(form.type) }}
+          {{ m.render_field(form.status) }}
+        </div>
+        {{ m.render_field(form.title, icon_name='note', placeholder="e.g. Follow up on renewal terms") }}
+      {% endcall %}
+
+      {% call m.form_section("When & who", "Optional due date and contact", 2) %}
+        <div class="cf-field-grid">
+          {{ m.render_field(form.due_date) }}
+          {{ m.render_field(form.contact_id) }}
+        </div>
+      {% endcall %}
+
+      <div class="cf-form-actions">
+        <a href="{{ url_for('activities.list_activities') }}" class="btn cf-btn cf-btn--ghost">Cancel</a>
+        <button type="submit" class="btn cf-btn cf-btn--primary">{{ m.icon('check', 16) }}<span>{{ "Save changes" if activity else "Create activity" }}</span></button>
+      </div>
+    </form>
   </div>
 
-  {{ m.render_field(form.title) }}
-
-  <div class="row">
-    <div class="col-12 col-sm-6">{{ m.render_field(form.due_date) }}</div>
-    <div class="col-12 col-sm-6">{{ m.render_field(form.contact_id) }}</div>
-  </div>
-
-  <div class="cf-form-actions">
-    <button type="submit" class="btn btn-primary">
-      {{ "Save changes" if activity else "Create activity" }}
-    </button>
-    <a href="{{ url_for('activities.list_activities') }}" class="btn btn-outline-secondary">Cancel</a>
-  </div>
-</form>
+  <aside class="cf-form-aside">
+    {% if activity %}
+    <div class="cf-panel cf-profile cf-reveal" style="--i: 2;">
+      {{ m.type_icon(activity.type, 56) }}
+      <div class="cf-profile__name">{{ activity.title }}</div>
+      <div class="cf-profile__chips">{{ m.activity_type_badge(activity.type) }}{{ m.activity_status_badge(activity.status) }}</div>
+      <dl class="cf-profile__facts">
+        <div><dt>Due</dt><dd>{{ activity.due_date or "No due date" }}</dd></div>
+        <div><dt>Contact</dt><dd>{% if activity.contact %}<a href="{{ url_for('contacts.edit_contact', contact_id=activity.contact.id) }}">{{ activity.contact.name }}</a>{% else %}None{% endif %}</dd></div>
+        <div><dt>Created</dt><dd>{{ activity.created_at.strftime("%b %d, %Y") }}</dd></div>
+      </dl>
+    </div>
+    <div class="cf-panel cf-panel--danger cf-reveal" style="--i: 3;">
+      {{ m.panel_head("Delete activity", None, "trash", "coral") }}
+      {{ m.delete_button(url_for('activities.delete_activity', activity_id=activity.id), "Delete this activity?", "Delete activity") }}
+    </div>
+    {% else %}
+    <div class="cf-panel cf-tips cf-reveal" style="--i: 2;">
+      {{ m.panel_head("Activity types", None, "info", "blue") }}
+      <ul class="cf-type-legend">
+        {% for kind, text in [("call", "Phone conversations"), ("meeting", "In person or video"), ("task", "Something to get done"), ("note", "Context to remember")] %}
+        <li>{{ m.type_icon(kind, 30) }}<div><strong>{{ kind|capitalize }}</strong><span>{{ text }}</span></div></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </aside>
 </div>
 {% endblock %}

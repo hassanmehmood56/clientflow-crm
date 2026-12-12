@@ -49,7 +49,16 @@ from decimal import Decimal
 from flask import Blueprint, render_template
 from flask_login import login_required
 
-from app.models import Activity, Contact, Deal, DEAL_STAGES, Lead
+from app.models import (
+    ACTIVITY_STATUSES,
+    ACTIVITY_TYPES,
+    Activity,
+    Contact,
+    Deal,
+    DEAL_STAGES,
+    LEAD_STATUSES,
+    Lead,
+)
 
 main_bp = Blueprint("main", __name__)
 
@@ -79,6 +88,27 @@ def index():
     deal_stage_counts = {
         stage: Deal.query.filter(Deal.stage == stage).count() for stage in DEAL_STAGES
     }
+
+    # Read-only aggregations for the dashboard charts. Every value is a
+    # real count/sum over existing columns -- no history is implied, so
+    # the charts show current composition, never a trend.
+    deal_stage_values = {stage: _sum_deal_values((stage,)) for stage in DEAL_STAGES}
+    lead_status_counts = {
+        status: Lead.query.filter(Lead.status == status).count() for status in LEAD_STATUSES
+    }
+    converted_leads = Lead.query.filter(Lead.converted_contact_id.isnot(None)).count()
+    activity_status_counts = {
+        status: Activity.query.filter(Activity.status == status).count()
+        for status in ACTIVITY_STATUSES
+    }
+    activity_type_counts = {
+        kind: Activity.query.filter(Activity.type == kind).count() for kind in ACTIVITY_TYPES
+    }
+    pending_with_due = Activity.query.filter(
+        Activity.status == "Pending", Activity.due_date.isnot(None)
+    )
+    overdue_count = pending_with_due.filter(Activity.due_date < today).count()
+    upcoming_count = pending_with_due.filter(Activity.due_date >= today).count()
 
     recent_leads = Lead.query.order_by(Lead.created_at.desc()).limit(5).all()
     recent_deals = Deal.query.order_by(Deal.created_at.desc()).limit(5).all()
@@ -115,6 +145,13 @@ def index():
         open_pipeline_value=open_pipeline_value,
         won_deal_value=won_deal_value,
         deal_stage_counts=deal_stage_counts,
+        deal_stage_values=deal_stage_values,
+        lead_status_counts=lead_status_counts,
+        converted_leads=converted_leads,
+        activity_status_counts=activity_status_counts,
+        activity_type_counts=activity_type_counts,
+        overdue_count=overdue_count,
+        upcoming_count=upcoming_count,
         recent_leads=recent_leads,
         recent_deals=recent_deals,
         recent_activities=recent_activities,

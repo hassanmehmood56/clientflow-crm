@@ -3,45 +3,93 @@
 {% block title %}{{ "Edit lead" if lead else "New lead" }} - ClientFlow CRM{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-start mb-4 flex-wrap gap-2">
-  <h1 class="page-title">{{ "Edit lead" if lead else "New lead" }}</h1>
+{% call m.page_header("Edit lead" if lead else "New lead",
+                      "Qualify this prospect and convert it when it's ready." if lead else "Capture a new prospect for your pipeline.",
+                      back_url=url_for('leads.list_leads'), back_label="Leads") %}
   {% if lead %}
     {% if lead.is_converted %}
-      <span class="badge-soft badge-soft-success">Converted</span>
+      {{ m.chip("Converted", "violet", "check") }}
     {% else %}
-      <form
-        method="post"
-        action="{{ url_for('leads.convert_lead', lead_id=lead.id) }}"
-        onsubmit="return confirm('Convert this lead into a contact?');"
-      >
+      <form method="post" action="{{ url_for('leads.convert_lead', lead_id=lead.id) }}"
+            data-confirm="Convert this lead into a contact?" data-confirm-action="Convert" data-confirm-tone="primary">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-success btn-sm">Convert to contact</button>
+        <button type="submit" class="btn cf-btn cf-btn--soft">{{ m.icon('convert', 16) }}<span>Convert to contact</span></button>
       </form>
     {% endif %}
   {% endif %}
-</div>
+{% endcall %}
 
-<div class="cf-form-card">
-<form method="post" novalidate>
-  {{ form.hidden_tag() }}
+<div class="cf-form-layout">
+  <div class="cf-form-card cf-reveal" style="--i: 1;">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
 
-  {% for field in [form.name, form.email, form.phone, form.company, form.source] %}
-    {{ m.render_field(field) }}
-  {% endfor %}
+      {% call m.form_section("Prospect", "Who you're talking to", 1) %}
+        {{ m.render_field(form.name, icon_name='user', placeholder="Full name") }}
+        <div class="cf-field-grid">
+          {{ m.render_field(form.company, icon_name='building', placeholder="Company") }}
+          {{ m.render_field(form.source, icon_name='tag', placeholder="Referral, website, event…") }}
+        </div>
+      {% endcall %}
 
-  <div class="row">
-    <div class="col-12 col-sm-6">{{ m.render_field(form.priority) }}</div>
-    <div class="col-12 col-sm-6">{{ m.render_field(form.status) }}</div>
+      {% call m.form_section("Contact details", None, 2) %}
+        <div class="cf-field-grid">
+          {{ m.render_field(form.email, icon_name='mail', placeholder="name@company.com") }}
+          {{ m.render_field(form.phone, icon_name='phone', placeholder="Phone number") }}
+        </div>
+      {% endcall %}
+
+      {% call m.form_section("Qualification", "Where this lead stands", 3) %}
+        <div class="cf-field-grid">
+          {{ m.render_field(form.priority) }}
+          {{ m.render_field(form.status) }}
+        </div>
+        {{ m.render_field(form.notes, rows=4, placeholder="Needs, budget, timing…") }}
+      {% endcall %}
+
+      <div class="cf-form-actions">
+        <a href="{{ url_for('leads.list_leads') }}" class="btn cf-btn cf-btn--ghost">Cancel</a>
+        <button type="submit" class="btn cf-btn cf-btn--primary">{{ m.icon('check', 16) }}<span>{{ "Save changes" if lead else "Create lead" }}</span></button>
+      </div>
+    </form>
   </div>
 
-  {{ m.render_field(form.notes, rows=3) }}
-
-  <div class="cf-form-actions">
-    <button type="submit" class="btn btn-primary">
-      {{ "Save changes" if lead else "Create lead" }}
-    </button>
-    <a href="{{ url_for('leads.list_leads') }}" class="btn btn-outline-secondary">Cancel</a>
-  </div>
-</form>
+  <aside class="cf-form-aside">
+    {% if lead %}
+    <div class="cf-panel cf-profile cf-reveal" style="--i: 2;">
+      {{ m.avatar(lead.name, 56) }}
+      <div class="cf-profile__name">{{ lead.name }}</div>
+      <div class="cf-profile__sub">{{ lead.company or "No company" }}</div>
+      <div class="cf-profile__chips">{{ m.lead_status_badge(lead.status) }}{{ m.priority_badge(lead.priority) }}</div>
+      <dl class="cf-profile__facts">
+        <div><dt>Added</dt><dd>{{ lead.created_at.strftime("%b %d, %Y") }}</dd></div>
+        <div><dt>Updated</dt><dd>{{ lead.updated_at.strftime("%b %d, %Y") }}</dd></div>
+      </dl>
+    </div>
+    <div class="cf-panel cf-reveal" style="--i: 3;">
+      {{ m.panel_head("Conversion", None, "convert", "violet") }}
+      {% if lead.is_converted %}
+        <p class="cf-panel__text">This lead has been converted.
+          {% if lead.converted_contact %}<a href="{{ url_for('contacts.edit_contact', contact_id=lead.converted_contact.id) }}">Open {{ lead.converted_contact.name }}</a>{% endif %}
+        </p>
+      {% else %}
+        <p class="cf-panel__text">Converting creates a new contact from this lead's details. A lead can only be converted once.</p>
+      {% endif %}
+    </div>
+    <div class="cf-panel cf-panel--danger cf-reveal" style="--i: 4;">
+      {{ m.panel_head("Delete lead", None, "trash", "coral") }}
+      {{ m.delete_button(url_for('leads.delete_lead', lead_id=lead.id), "Delete this lead?", "Delete lead") }}
+    </div>
+    {% else %}
+    <div class="cf-panel cf-tips cf-reveal" style="--i: 2;">
+      {{ m.panel_head("Good to know", None, "info", "blue") }}
+      <ul class="cf-tips__list">
+        <li>{{ m.icon('check', 14) }}New leads start with Medium priority and New status.</li>
+        <li>{{ m.icon('check', 14) }}Statuses: New, Contacted, Qualified, Lost.</li>
+        <li>{{ m.icon('check', 14) }}Once saved, a lead can be converted into a contact.</li>
+      </ul>
+    </div>
+    {% endif %}
+  </aside>
 </div>
 {% endblock %}

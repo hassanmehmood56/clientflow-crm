@@ -3,77 +3,90 @@
 {% block title %}Deals - ClientFlow CRM{% endblock %}
 
 {% block content %}
-{{ m.page_header("Deals", "Add deal", url_for('deals.new_deal')) }}
+{% set count = deals|length %}
+{% set view_value = deals|sum(attribute="value") %}
+{% set stage_tones = {"New": "slate", "Qualified": "blue", "Proposal": "amber", "Won": "green", "Lost": "coral"} %}
 
-<form method="get" class="cf-toolbar">
-  <div>
-    <select name="stage" class="form-select">
-      <option value="" {% if not stage_filter %}selected{% endif %}>All stages</option>
-      {% for value in ["New", "Qualified", "Proposal", "Won", "Lost"] %}
-        <option value="{{ value }}" {% if stage_filter == value %}selected{% endif %}>{{ value }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div>
-    <button type="submit" class="btn btn-outline-secondary">Filter</button>
-  </div>
-</form>
+{% call m.page_header("Deals", count ~ (" deal" if count == 1 else " deals") ~ " · " ~ m.currency(view_value) ~ " total value" ~ (" in " ~ stage_filter if stage_filter else ""), "Revenue") %}
+  <a href="{{ url_for('deals.new_deal') }}" class="btn cf-btn cf-btn--primary">{{ m.icon('plus', 16) }}<span>Add deal</span></a>
+{% endcall %}
+
+<nav class="cf-stage-tabs cf-reveal" style="--i: 1;" aria-label="Filter deals by stage">
+  <a href="{{ url_for('deals.list_deals') }}" class="cf-stage-tab{{ ' is-active' if not stage_filter }}"{% if not stage_filter %} aria-current="true"{% endif %}>All stages</a>
+  {% for value in ["New", "Qualified", "Proposal", "Won", "Lost"] %}
+    <a href="{{ url_for('deals.list_deals', stage=value) }}" class="cf-stage-tab cf-tone-{{ stage_tones[value] }}{{ ' is-active' if stage_filter == value }}"{% if stage_filter == value %} aria-current="true"{% endif %}>
+      <i class="cf-chip__dot" aria-hidden="true"></i>{{ value }}
+    </a>
+  {% endfor %}
+</nav>
+
+<div class="cf-toolbar cf-reveal" style="--i: 2;">
+  <form method="get" class="cf-toolbar__form">
+    <label class="cf-select">
+      <span class="visually-hidden">Stage</span>
+      <select name="stage" class="form-select">
+        <option value="" {% if not stage_filter %}selected{% endif %}>All stages</option>
+        {% for value in ["New", "Qualified", "Proposal", "Won", "Lost"] %}
+          <option value="{{ value }}" {% if stage_filter == value %}selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn cf-btn cf-btn--glass">{{ m.icon('filter', 15) }}<span>Filter</span></button>
+  </form>
+  {% if deals %}{{ m.quick_find("cfDealsTable", "Quick find by deal or contact") }}{% endif %}
+</div>
 
 {% if deals %}
-<div class="cf-table-card cf-table-scroll">
-<table class="table table-hover align-middle">
-  <thead>
-    <tr>
-      <th>Title</th>
-      <th>Contact</th>
-      <th class="text-end">Value</th>
-      <th>Stage</th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for deal in deals %}
-    <tr>
-      <td>
-        <a href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
-      </td>
-      <td>
-        <div class="cf-row-identity">
-          {{ m.avatar(deal.contact.name, 32) }}
-          <div class="cf-row-identity-text">
-            <a href="{{ url_for('contacts.edit_contact', contact_id=deal.contact.id) }}">{{ deal.contact.name }}</a>
-            {% if deal.contact.company %}<div class="cf-row-identity-sub">{{ deal.contact.company }}</div>{% endif %}
+<div class="cf-table-panel cf-reveal" style="--i: 3;">
+  <table class="cf-table cf-table--stack" id="cfDealsTable">
+    <thead>
+      <tr>
+        <th scope="col">Deal</th>
+        <th scope="col">Contact</th>
+        <th scope="col" class="cf-num">Value</th>
+        <th scope="col">Stage</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for deal in deals %}
+      <tr data-qf-row>
+        <td data-label="Deal">
+          <div class="cf-deal-cell">
+            <span class="cf-deal-cell__icon cf-tone-{{ stage_tones.get(deal.stage, 'slate') }}">{{ m.icon('deals', 16) }}</span>
+            <div>
+              <a class="cf-identity__name" href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
+              <span class="cf-identity__sub">Created {{ deal.created_at.strftime("%b %d, %Y") }}</span>
+            </div>
           </div>
-        </div>
-      </td>
-      <td class="fw-semibold text-end">{{ "{:,.2f}".format(deal.value) }}</td>
-      <td>{{ m.stage_badge(deal.stage) }}</td>
-      <td class="text-end">
-        <a
-          href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}"
-          class="btn btn-sm btn-outline-secondary"
-        >{{ m.icon('edit', 14) }}Edit</a>
-        {{ m.delete_button(url_for('deals.delete_deal', deal_id=deal.id), "Delete this deal?") }}
-      </td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+        </td>
+        <td data-label="Contact">
+          {{ m.identity(deal.contact.name, deal.contact.company, url_for('contacts.edit_contact', contact_id=deal.contact.id), 30) }}
+        </td>
+        <td data-label="Value" class="cf-num cf-money">{{ "{:,.2f}".format(deal.value) }}</td>
+        <td data-label="Stage">
+          <div class="cf-stage-cell">{{ m.stage_badge(deal.stage) }}{{ m.stage_steps(deal.stage) }}</div>
+        </td>
+        <td class="cf-table__actions">
+          {{ m.edit_button(url_for('deals.edit_deal', deal_id=deal.id), "Edit " ~ deal.title) }}
+          {{ m.delete_button(url_for('deals.delete_deal', deal_id=deal.id), "Delete this deal?", "Delete", icon_only=True) }}
+        </td>
+      </tr>
+      {% endfor %}
+      <tr class="cf-qf-empty" hidden><td colspan="5">No deals in this list match your quick find.</td></tr>
+    </tbody>
+  </table>
 </div>
 {% else %}
   {% if stage_filter %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No deals match this filter.
-        <a href="{{ url_for('deals.list_deals') }}">Clear filter</a>
-      </p>
+    {% call m.empty_state(icon_name='filter') %}
+      <p class="cf-empty__title">No deals match this filter.</p>
+      <p class="cf-empty__text"><a href="{{ url_for('deals.list_deals') }}">Clear filter</a></p>
     {% endcall %}
   {% else %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No deals yet.
-        <a href="{{ url_for('deals.new_deal') }}">Add your first deal</a>.
-      </p>
+    {% call m.empty_state(icon_name='deals') %}
+      <p class="cf-empty__title">No deals yet.</p>
+      <p class="cf-empty__text"><a href="{{ url_for('deals.new_deal') }}">Add your first deal</a> to start your pipeline.</p>
     {% endcall %}
   {% endif %}
 {% endif %}

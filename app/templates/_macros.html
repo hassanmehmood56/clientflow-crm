@@ -1,169 +1,268 @@
 {#
-  Shared, presentation-only Jinja macros.
+  Shared, presentation-only Jinja components for the ClientFlow design
+  system.
 
-  These macros render markup around existing WTForms fields and
-  existing route/CSRF mechanics -- they never change a field's name,
-  id, validators, choices, or a form's action/method. Badge color
-  maps are template-only lookups (value -> CSS class), not new
-  business logic: an unrecognized value simply falls back to the
-  neutral badge rather than erroring.
+  These render markup around existing WTForms fields and existing
+  route/CSRF mechanics -- they never change a field's name, id,
+  validators, choices, or a form's action/method. Tone maps
+  (value -> color family) are template-only lookups, not business
+  logic: an unrecognized value falls back to the neutral tone.
 #}
 
-{% macro page_header(title, cta_label=None, cta_url=None) %}
-<div class="page-header">
-  <h1 class="page-title">{{ title }}</h1>
-  {% if cta_label and cta_url %}
-    <a href="{{ cta_url }}" class="btn btn-primary">{{ cta_label }}</a>
+{% set STAGE_TONES = {"New": "slate", "Qualified": "blue", "Proposal": "amber", "Won": "green", "Lost": "coral"} %}
+{% set LEAD_STATUS_TONES = {"New": "blue", "Contacted": "amber", "Qualified": "green", "Lost": "coral"} %}
+{% set PRIORITY_TONES = {"Low": "slate", "Medium": "amber", "High": "coral"} %}
+{% set ACTIVITY_STATUS_TONES = {"Pending": "amber", "Complete": "green"} %}
+{% set ACTIVITY_TYPE_TONES = {"call": "blue", "meeting": "violet", "task": "amber", "note": "teal"} %}
+
+
+{% macro icon(name, size=18) %}
+{% set _icons = {
+  "dashboard": '<rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="3" y="15" width="7.5" height="6" rx="2"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="2"/>',
+  "contacts": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2.1.7 3.5 2.8 3.5 5.7"/>',
+  "leads": '<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4l-5.2 2.7 1-5.8L3.5 9.2l5.9-.9L12 3z"/>',
+  "deals": '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9z"/><path d="M3 10h18"/><path d="M7 15h3"/>',
+  "activities": '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 3v3M16 3v3M8.5 14.5l2 2 4-4"/>',
+  "logout": '<path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+  "menu": '<path d="M4 7h16M4 12h16M4 17h10"/>',
+  "close": '<path d="M6 6l12 12M18 6L6 18"/>',
+  "search": '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  "calendar": '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 3v3M16 3v3"/>',
+  "pipeline": '<path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/>',
+  "trophy": '<path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 6H5a2.5 2.5 0 0 0 3 4"/><path d="M16 6h3a2.5 2.5 0 0 1-3 4"/><path d="M12 13v4M9 21h6M10 17h4v4h-4z"/>',
+  "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  "alert": '<path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+  "edit": '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+  "trash": '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5.5M14 11v5.5"/>',
+  "call": '<path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 9 9 0 0 0 2.8.5 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.3a1 1 0 0 1 1 1 9 9 0 0 0 .5 2.8 1 1 0 0 1-.3 1z"/>',
+  "meeting": '<circle cx="9" cy="8" r="3"/><path d="M3.5 20a6 6 0 0 1 11 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5.5 5.5 0 0 1 21 20"/>',
+  "task": '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 6l1.2 1.2L7 5"/><path d="M3.5 12l1.2 1.2L7 11"/><path d="M3.5 18l1.2 1.2L7 17"/>',
+  "note": '<path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14.5 3v4.5H19M8.5 12h7M8.5 16h5"/>',
+  "plus": '<path d="M12 5v14M5 12h14"/>',
+  "chevron-right": '<path d="M9 6l6 6-6 6"/>',
+  "chevron-down": '<path d="M6 9l6 6 6-6"/>',
+  "arrow-left": '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  "arrow-right": '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  "mail": '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/>',
+  "phone": '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  "building": '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h2a2 2 0 0 1 2 2v10"/><path d="M8 7h4M8 11h4M8 15h4M2.5 21h19"/>',
+  "filter": '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z"/>',
+  "check": '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  "convert": '<path d="M4 9h13l-3.5-3.5"/><path d="M20 15H7l3.5 3.5"/>',
+  "lock": '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+  "user": '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+  "tag": '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  "flag": '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  "sparkle": '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.5 2.5M15.2 15.2l2.5 2.5M6.3 17.7l2.5-2.5M15.2 8.8l2.5-2.5"/>',
+  "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  "success": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>',
+  "money": '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.5-.9-1.6-1.4-2.8-1.4-1.7 0-2.8.9-2.8 2.1 0 2.9 5.8 1.4 5.8 4.3 0 1.2-1.2 2.1-3 2.1-1.3 0-2.5-.6-3-1.6M12 6v1.8M12 16.3V18"/>',
+} %}
+<svg class="cf-icon" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{ _icons.get(name, "") | safe }}</svg>
+{% endmacro %}
+
+
+{# ---- Layout --------------------------------------------------------- #}
+
+{% macro page_header(title, subtitle=None, eyebrow=None, back_url=None, back_label=None) %}
+<header class="cf-page-head cf-reveal">
+  <div class="cf-page-head__text">
+    {% if back_url %}
+      <a class="cf-backlink" href="{{ back_url }}">{{ icon('arrow-left', 15) }}<span>{{ back_label }}</span></a>
+    {% elif eyebrow %}
+      <div class="cf-eyebrow">{{ eyebrow }}</div>
+    {% endif %}
+    <h1 class="cf-page-title">{{ title }}</h1>
+    {% if subtitle %}<p class="cf-page-subtitle">{{ subtitle }}</p>{% endif %}
+  </div>
+  {% if caller is defined %}
+  <div class="cf-page-head__actions">{{ caller() }}</div>
   {% endif %}
+</header>
+{% endmacro %}
+
+
+{% macro panel_head(title, subtitle=None, icon_name=None, tone=None) %}
+<div class="cf-panel__head">
+  {% if icon_name %}<span class="cf-panel__icon cf-tone-{{ tone or 'blue' }}">{{ icon(icon_name, 16) }}</span>{% endif %}
+  <div class="cf-panel__titles">
+    <h2 class="cf-panel__title">{{ title }}</h2>
+    {% if subtitle %}<p class="cf-panel__subtitle">{{ subtitle }}</p>{% endif %}
+  </div>
+  {% if caller is defined %}<div class="cf-panel__aside">{{ caller() }}</div>{% endif %}
 </div>
 {% endmacro %}
 
 
-{% macro render_field(field, rows=None) %}
+{% macro empty_state(compact=False, icon_name="sparkle") %}
+<div class="cf-empty{{ ' cf-empty--compact' if compact }}">
+  <span class="cf-empty__icon">{{ icon(icon_name, compact and 16 or 22) }}</span>
+  <div class="cf-empty__body">{{ caller() }}</div>
+</div>
+{% endmacro %}
+
+
+{# ---- Forms ---------------------------------------------------------- #}
+
+{% macro render_field(field, rows=None, icon_name=None, hint=None, placeholder=None) %}
   {% set is_select = field.type in ("SelectField", "SelectMultipleField") %}
   {% set css_class = "form-select" if is_select else "form-control" %}
   {% if field.errors %}{% set css_class = css_class + " is-invalid" %}{% endif %}
-<div class="mb-3">
-  {{ field.label(class_="form-label") }}
-  {%- if field.flags.required %}<span class="required-indicator" aria-hidden="true">*</span>{% endif %}
-  {% if rows %}
-    {{ field(class_=css_class, rows=rows) }}
-  {% else %}
-    {{ field(class_=css_class) }}
-  {% endif %}
+  {% set attrs = {"class_": css_class} %}
+  {% if rows %}{% set _ = attrs.update({"rows": rows}) %}{% endif %}
+  {% if placeholder %}{% set _ = attrs.update({"placeholder": placeholder}) %}{% endif %}
+  {% if field.errors %}{% set _ = attrs.update({"aria-describedby": field.id ~ "-error"}) %}{% endif %}
+<div class="cf-field{{ ' has-error' if field.errors }}{{ ' cf-field--icon' if icon_name and not rows }}">
+  <label class="cf-label" for="{{ field.id }}">
+    {{ field.label.text }}{% if field.flags.required %}<span class="cf-required" aria-hidden="true">*</span>{% endif %}
+  </label>
+  <div class="cf-control">
+    {% if icon_name and not rows %}<span class="cf-control__icon">{{ icon(icon_name, 16) }}</span>{% endif %}
+    {{ field(**attrs) }}
+  </div>
   {% for error in field.errors %}
-    <div class="invalid-feedback">{{ error }}</div>
+    <div class="invalid-feedback" id="{{ field.id }}-error">{{ icon('alert', 13) }} {{ error }}</div>
   {% endfor %}
+  {% if hint and not field.errors %}<div class="cf-hint">{{ hint }}</div>{% endif %}
 </div>
 {% endmacro %}
 
 
-{% macro empty_state(compact=False) %}
-<div class="empty-state{{ ' empty-state--compact' if compact }}">
-  {{ caller() }}
-</div>
+{% macro form_section(title, description=None, number=None) %}
+<fieldset class="cf-form-section">
+  <legend class="cf-form-section__legend">
+    {% if number %}<span class="cf-form-section__num">{{ number }}</span>{% endif %}
+    <span>
+      <span class="cf-form-section__title">{{ title }}</span>
+      {% if description %}<span class="cf-form-section__desc">{{ description }}</span>{% endif %}
+    </span>
+  </legend>
+  <div class="cf-form-section__body">{{ caller() }}</div>
+</fieldset>
 {% endmacro %}
 
 
-{% macro delete_button(action, confirm_message, label="Delete") %}
-<form
-  method="post"
-  action="{{ action }}"
-  class="d-inline"
-  onsubmit="return confirm('{{ confirm_message }}');"
->
+{# ---- Actions -------------------------------------------------------- #}
+
+{% macro delete_button(action, confirm_message, label="Delete", icon_only=False) %}
+<form method="post" action="{{ action }}" class="d-inline" data-confirm="{{ confirm_message }}" data-confirm-action="{{ label }}" data-confirm-tone="danger">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <button type="submit" class="btn btn-sm btn-outline-danger">{{ icon('trash', 14) }}{{ label }}</button>
+  {% if icon_only %}
+  <button type="submit" class="cf-icon-btn cf-icon-btn--danger" aria-label="{{ label }}" data-tip="{{ label }}">{{ icon('trash', 16) }}</button>
+  {% else %}
+  <button type="submit" class="btn cf-btn cf-btn--danger-ghost">{{ icon('trash', 15) }}<span>{{ label }}</span></button>
+  {% endif %}
 </form>
 {% endmacro %}
 
 
-{% macro priority_badge(value) %}
-  {% set variants = {"Low": "neutral", "Medium": "warning", "High": "danger"} %}
-  <span class="badge-soft badge-soft-{{ variants.get(value, 'neutral') }}">{{ value }}</span>
+{% macro edit_button(url, label="Edit") %}
+<a href="{{ url }}" class="cf-icon-btn" aria-label="{{ label }}" data-tip="{{ label }}">{{ icon('edit', 16) }}</a>
 {% endmacro %}
 
 
-{% macro lead_status_badge(value) %}
-  {% set variants = {"New": "info", "Contacted": "warning", "Qualified": "success", "Lost": "danger"} %}
-  <span class="badge-soft badge-soft-{{ variants.get(value, 'neutral') }}">{{ value }}</span>
+{# ---- Status chips --------------------------------------------------- #}
+
+{% macro chip(value, tone, icon_name=None, testid=None) %}
+<span class="cf-chip cf-tone-{{ tone }}"{% if testid %} data-testid="{{ testid }}"{% endif %}>
+  {% if icon_name %}{{ icon(icon_name, 13) }}{% else %}<i class="cf-chip__dot" aria-hidden="true"></i>{% endif %}{{ value }}
+</span>
+{% endmacro %}
+
+{% macro priority_badge(value) %}{{ chip(value, PRIORITY_TONES.get(value, 'slate'), 'flag') }}{% endmacro %}
+{% macro lead_status_badge(value) %}{{ chip(value, LEAD_STATUS_TONES.get(value, 'slate')) }}{% endmacro %}
+{% macro stage_badge(value) %}{{ chip(value, STAGE_TONES.get(value, 'slate')) }}{% endmacro %}
+{% macro activity_status_badge(value) %}{{ chip(value, ACTIVITY_STATUS_TONES.get(value, 'slate'), 'check' if value == 'Complete' else 'clock') }}{% endmacro %}
+{% macro activity_type_badge(value) %}{{ chip(value|capitalize, ACTIVITY_TYPE_TONES.get(value, 'slate'), value if value in ACTIVITY_TYPE_TONES else 'note') }}{% endmacro %}
+
+{% macro type_icon(value, size=36) %}
+<span class="cf-type-icon cf-tone-{{ ACTIVITY_TYPE_TONES.get(value, 'slate') }}" style="--size: {{ size }}px;">{{ icon(value if value in ACTIVITY_TYPE_TONES else 'note', (size * 0.46)|int) }}</span>
+{% endmacro %}
+
+{% macro stage_steps(stage) %}
+{% set order = ["New", "Qualified", "Proposal", "Won"] %}
+{% set reached = order.index(stage) if stage in order else (3 if stage == "Lost" else 0) %}
+<span class="cf-steps{{ ' cf-steps--lost' if stage == 'Lost' }}" aria-hidden="true">
+  {% for step in order %}<i class="cf-steps__dot{{ ' is-on' if loop.index0 <= reached }}"></i>{% endfor %}
+</span>
 {% endmacro %}
 
 
-{% macro stage_badge(value) %}
-  {% set variants = {"New": "neutral", "Qualified": "info", "Proposal": "warning", "Won": "success", "Lost": "danger"} %}
-  <span class="badge-soft badge-soft-{{ variants.get(value, 'neutral') }}">{{ value }}</span>
-{% endmacro %}
-
-
-{% macro activity_status_badge(value) %}
-  {% set variants = {"Pending": "warning", "Complete": "success"} %}
-  <span class="badge-soft badge-soft-{{ variants.get(value, 'neutral') }}">{{ value }}</span>
-{% endmacro %}
-
-
-{% macro activity_type_badge(value) %}
-  {% set icons = {"call": "call", "meeting": "meeting", "task": "task", "note": "note"} %}
-  <span class="badge-soft badge-soft-neutral">{{ icon(icons.get(value, "note"), 13) }}{{ value|capitalize }}</span>
-{% endmacro %}
-
+{# ---- Data display --------------------------------------------------- #}
 
 {% macro currency(value) %}{{ "{:,.2f}".format(value) }}{% endmacro %}
 
-
-{#
-  Inline SVG icon set (UI redesign addition).
-
-  A small, hand-written stroke-icon set so the sidebar/dashboard don't
-  need an icon-font CDN -- each one is a plain <svg> with
-  aria-hidden="true" (decorative only; the adjacent text label is
-  always the accessible name, never the icon alone).
-#}
-{% macro icon(name, size=18) %}
-{% set _icons = {
-  "dashboard": '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10 3h8v5h-8v-5z"/>',
-  "contacts": '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20.5c0-3.5 3.3-6 7.5-6s7.5 2.5 7.5 6"/>',
-  "leads": '<path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2z"/><circle cx="12" cy="12" r="2.5"/>',
-  "deals": '<rect x="3" y="7" width="18" height="12" rx="1.5"/><path d="M8 7V5.5A1.5 1.5 0 0 1 9.5 4h5A1.5 1.5 0 0 1 16 5.5V7"/>',
-  "activities": '<rect x="3" y="4.5" width="18" height="16" rx="1.5"/><path d="M3 9.5h18M8 3v3M16 3v3M8 14l2 2 4-4"/>',
-  "logout": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
-  "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
-  "close": '<path d="M6 6l12 12M18 6L6 18"/>',
-  "search": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
-  "calendar": '<rect x="3" y="4.5" width="18" height="16" rx="1.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/>',
-  "pipeline": '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
-  "trophy": '<path d="M8 4h8v4a4 4 0 0 1-8 0V4z"/><path d="M8 5H5a2 2 0 0 0 2 4"/><path d="M16 5h3a2 2 0 0 1-2 4"/><path d="M10 14h4M12 12v6M9 21h6"/>',
-  "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  "alert": '<path d="M12 3L2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>',
-  "edit": '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>',
-  "trash": '<path d="M4 7h16"/><path d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/><path d="M6 7l1 13a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7"/><path d="M10 11v6M14 11v6"/>',
-  "call": '<path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 9 9 0 0 0 2.8.5 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.3a1 1 0 0 1 1 1 9 9 0 0 0 .5 2.8 1 1 0 0 1-.3 1z"/>',
-  "meeting": '<circle cx="9" cy="8" r="3"/><path d="M3.5 20a6 6 0 0 1 11 0"/><circle cx="17" cy="9" r="2.5"/><path d="M14.5 20a5.5 5.5 0 0 1 8 0"/>',
-  "task": '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2"/><path d="M4 12l1 1 2-2"/><path d="M4 18l1 1 2-2"/>',
-  "note": '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/>',
-} %}
-<svg class="cf-icon" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{ _icons.get(name, "") | safe }}</svg>
+{% macro avatar(name, size=36) %}
+{% set palette = ["blue", "violet", "teal", "green", "amber", "coral"] %}
+{% set words = (name or "?").split() %}
+{% set initials = (words[0][0] ~ (words[1][0] if words|length > 1 else ""))|upper %}
+{% set tone = palette[(name|length * 7 + (words|length)) % palette|length] if name else "blue" %}
+<span class="cf-avatar cf-tone-{{ tone }}" style="--size: {{ size }}px;" aria-hidden="true">{{ initials }}</span>
 {% endmacro %}
 
-
-{% macro kpi_card(label, value, icon_name, variant, description, testid=None) %}
-<div class="cf-kpi-card">
-  <div class="cf-kpi-icon cf-kpi-icon--{{ variant }}">{{ icon(icon_name, 20) }}</div>
-  <div class="cf-kpi-body">
-    <div class="cf-kpi-label">{{ label }}</div>
-    <div class="cf-kpi-value"{% if testid %} data-testid="{{ testid }}"{% endif %}>{{ value }}</div>
-    <div class="cf-kpi-description">{{ description }}</div>
+{% macro identity(name, sub=None, url=None, size=38) %}
+<div class="cf-identity">
+  {{ avatar(name, size) }}
+  <div class="cf-identity__text">
+    {% if url %}<a class="cf-identity__name" href="{{ url }}">{{ name }}</a>{% else %}<span class="cf-identity__name">{{ name }}</span>{% endif %}
+    {% if sub %}<span class="cf-identity__sub">{{ sub }}</span>{% endif %}
   </div>
 </div>
 {% endmacro %}
-
-
-{% macro avatar(name, size=36) %}
-{% set palette = ["indigo", "blue", "violet", "green", "amber"] %}
-{% set initial = (name[0]|upper) if name else "?" %}
-{% set variant = palette[(name|length) % palette|length] if name else "indigo" %}
-<span class="cf-avatar cf-avatar--{{ variant }}" style="width: {{ size }}px; height: {{ size }}px; font-size: {{ (size * 0.42)|round(0, 'floor')|int }}px;">{{ initial }}</span>
-{% endmacro %}
-
 
 {% macro search_field(name, value, placeholder) %}
-<div class="cf-search-field">
+<label class="cf-search">
   {{ icon('search', 16) }}
-  <input type="text" name="{{ name }}" value="{{ value }}" class="form-control" placeholder="{{ placeholder }}">
-</div>
+  <span class="visually-hidden">{{ placeholder }}</span>
+  <input type="search" name="{{ name }}" value="{{ value }}" class="cf-search__input" placeholder="{{ placeholder }}" autocomplete="off">
+</label>
+{% endmacro %}
+
+{% macro quick_find(target, placeholder="Quick find in this list") %}
+<label class="cf-search cf-search--quick">
+  {{ icon('filter', 15) }}
+  <span class="visually-hidden">{{ placeholder }}</span>
+  <input type="search" class="cf-search__input" placeholder="{{ placeholder }}" data-quickfind="{{ target }}" autocomplete="off">
+</label>
+{% endmacro %}
+
+{% macro stat_pill(label, value, tone="slate", url=None, active=False) %}
+{% if url %}<a href="{{ url }}" class="cf-stat-pill cf-tone-{{ tone }}{{ ' is-active' if active }}"{% if active %} aria-current="true"{% endif %}>{% else %}<span class="cf-stat-pill cf-tone-{{ tone }}">{% endif %}
+  <i class="cf-chip__dot" aria-hidden="true"></i>
+  <span class="cf-stat-pill__label">{{ label }}</span>
+  <span class="cf-stat-pill__value">{{ value }}</span>
+{% if url %}</a>{% else %}</span>{% endif %}
 {% endmacro %}
 
 
-{% macro stage_bar(stage, count, total) %}
-{% set variants = {"New": "neutral", "Qualified": "info", "Proposal": "warning", "Won": "success", "Lost": "danger"} %}
-{% set pct = ((count / total) * 100) if total else 0 %}
-<div class="cf-stage-bar-row">
-  <div class="cf-stage-bar-label">
-    <span class="badge-soft badge-soft-{{ variants.get(stage, 'neutral') }}">{{ stage }}</span>
-    <span class="cf-stage-bar-count" data-testid="stage-count-{{ stage }}">{{ count }}</span>
+{#
+  KPI card. `value` is the exact server-rendered text (tests and
+  no-JS visitors see it as-is); data-countup only lets app.js animate
+  up to that same final text on load.
+#}
+{% macro kpi_card(label, value, icon_name, tone, description, testid=None, countup=None, decimals=0) %}
+<article class="cf-kpi cf-tone-{{ tone }} cf-reveal">
+  <div class="cf-kpi__top">
+    <span class="cf-kpi__icon">{{ icon(icon_name, 18) }}</span>
+    <span class="cf-kpi__label">{{ label }}</span>
   </div>
-  <div class="cf-stage-bar-track">
-    <div class="cf-stage-bar-fill cf-stage-bar-fill--{{ variants.get(stage, 'neutral') }}" style="width: {{ pct }}%;"></div>
-  </div>
+  <div class="cf-kpi__value"{% if countup is not none %} data-countup="{{ countup }}" data-decimals="{{ decimals }}"{% endif %}{% if testid %} data-testid="{{ testid }}"{% endif %}>{{ value }}</div>
+  <div class="cf-kpi__desc">{{ description }}</div>
+  {% if caller is defined %}<div class="cf-kpi__foot">{{ caller() }}</div>{% endif %}
+</article>
+{% endmacro %}
+
+
+{#
+  Segmented composition bar -- `items` is a list of (label, count,
+  tone). Pure presentation of counts already computed by the route.
+#}
+{% macro segment_bar(items, total, label) %}
+<div class="cf-segbar" role="img" aria-label="{{ label }}">
+  {% for name, count, tone in items %}
+    {% if count and total %}
+    <span class="cf-segbar__seg cf-tone-{{ tone }}" style="--w: {{ (count / total * 100)|round(2) }}%; --i: {{ loop.index0 }};" data-tip="{{ name }}: {{ count }}"></span>
+    {% endif %}
+  {% endfor %}
 </div>
 {% endmacro %}

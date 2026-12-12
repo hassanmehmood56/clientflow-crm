@@ -2,156 +2,399 @@
 {% import "_macros.html" as m %}
 {% block title %}Dashboard - ClientFlow CRM{% endblock %}
 
+{#
+  Every chart below is server-rendered from real aggregates passed by
+  app/routes/main.py (current composition only -- no history exists,
+  so nothing here is presented as a trend). app.js only animates the
+  already-correct final state, so the page is accurate without JS.
+#}
+
 {% block content %}
-<div class="cf-dash-header">
-  <div>
-    <h1 class="cf-dash-title">Overview</h1>
-    <p class="cf-dash-subtitle">Here's what's happening across your pipeline today.</p>
-  </div>
-  <div class="cf-dash-header-aside">
-    <span class="cf-dash-date">{{ m.icon('calendar', 16) }}{{ today.strftime("%B %d, %Y") }}</span>
-    <form method="get" action="{{ url_for('contacts.list_contacts') }}" class="cf-dash-search" role="search">
-      {{ m.icon('search', 16) }}
-      <input type="text" name="q" class="cf-dash-search-input" placeholder="Search contacts...">
-    </form>
-  </div>
-</div>
+{% set stage_tones = {"New": "slate", "Qualified": "blue", "Proposal": "amber", "Won": "green", "Lost": "coral"} %}
+{% set lead_tones = {"New": "blue", "Contacted": "amber", "Qualified": "green", "Lost": "coral"} %}
+{% set type_tones = {"call": "blue", "meeting": "violet", "task": "amber", "note": "teal"} %}
+{% set won_count = deal_stage_counts.get("Won", 0) %}
+{% set lost_count = deal_stage_counts.get("Lost", 0) %}
+{% set closed_count = won_count + lost_count %}
+{% set activity_total = activity_status_counts.values()|sum %}
+{% set pending_total = activity_status_counts.get("Pending", 0) %}
+{% set complete_total = activity_status_counts.get("Complete", 0) %}
 
-<div class="cf-kpi-grid">
-  {{ m.kpi_card("Total Contacts", total_contacts, "contacts", "indigo", "People in your CRM", "stat-total-contacts") }}
-  {{ m.kpi_card("Total Leads", total_leads, "leads", "blue", "Prospects being worked", "stat-total-leads") }}
-  {{ m.kpi_card("Total Deals", total_deals, "deals", "amber", "All deals, every stage", "stat-total-deals") }}
-  {{ m.kpi_card("Active Deals", active_deals, "pipeline", "green", "New, Qualified or Proposal", "stat-active-deals") }}
-</div>
-
-<div class="cf-section-heading">Sales performance</div>
-<div class="cf-sales-grid">
-  <div class="cf-sales-value-card">
-    <div class="cf-kpi-icon cf-kpi-icon--indigo">{{ m.icon('pipeline', 20) }}</div>
-    <div class="cf-kpi-body">
-      <div class="cf-kpi-label">Open Pipeline Value</div>
-      <div class="cf-kpi-value" data-testid="stat-open-pipeline-value">{{ m.currency(open_pipeline_value) }}</div>
-      <div class="cf-kpi-description">New, Qualified and Proposal deals</div>
+{# ---------------- Hero ---------------- #}
+<section class="cf-hero cf-reveal" aria-labelledby="cfHeroTitle">
+  <div class="cf-hero__main">
+    <div class="cf-eyebrow">{{ m.icon('calendar', 14) }}<span>{{ today.strftime("%A, %B %d, %Y") }}</span></div>
+    <h1 class="cf-hero__title" id="cfHeroTitle">
+      {% if current_user.name %}Welcome back, {{ current_user.name.split()[0] }}{% else %}Welcome back{% endif %}
+    </h1>
+    <p class="cf-hero__subtitle">
+      You have <strong>{{ active_deals }}</strong> active {{ "deal" if active_deals == 1 else "deals" }}
+      worth <strong>{{ m.currency(open_pipeline_value) }}</strong> in the pipeline
+      and <strong>{{ overdue_count }}</strong> overdue {{ "follow-up" if overdue_count == 1 else "follow-ups" }}.
+    </p>
+    <div class="cf-hero__actions">
+      <a href="{{ url_for('deals.new_deal') }}" class="btn cf-btn cf-btn--primary">{{ m.icon('plus', 16) }}<span>New deal</span></a>
+      <a href="{{ url_for('leads.new_lead') }}" class="btn cf-btn cf-btn--glass">{{ m.icon('leads', 16) }}<span>Add lead</span></a>
+      <a href="{{ url_for('activities.new_activity') }}" class="btn cf-btn cf-btn--glass">{{ m.icon('activities', 16) }}<span>Plan activity</span></a>
     </div>
   </div>
-  <div class="cf-sales-value-card">
-    <div class="cf-kpi-icon cf-kpi-icon--green">{{ m.icon('trophy', 20) }}</div>
-    <div class="cf-kpi-body">
-      <div class="cf-kpi-label">Won Deal Value</div>
-      <div class="cf-kpi-value" data-testid="stat-won-deal-value">{{ m.currency(won_deal_value) }}</div>
-      <div class="cf-kpi-description">Closed-won deals</div>
+  <div class="cf-hero__aside" aria-label="Follow-up summary">
+    <div class="cf-hero-stat cf-tone-coral">
+      <span class="cf-hero-stat__icon">{{ m.icon('alert', 16) }}</span>
+      <span class="cf-hero-stat__value" data-countup="{{ overdue_count }}">{{ overdue_count }}</span>
+      <span class="cf-hero-stat__label">Past due</span>
+    </div>
+    <div class="cf-hero-stat cf-tone-blue">
+      <span class="cf-hero-stat__icon">{{ m.icon('clock', 16) }}</span>
+      <span class="cf-hero-stat__value" data-countup="{{ upcoming_count }}">{{ upcoming_count }}</span>
+      <span class="cf-hero-stat__label">Coming up</span>
+    </div>
+    <div class="cf-hero-stat cf-tone-green">
+      <span class="cf-hero-stat__icon">{{ m.icon('trophy', 16) }}</span>
+      <span class="cf-hero-stat__value">{% if closed_count %}{{ ((won_count / closed_count) * 100)|round|int }}%{% else %}—{% endif %}</span>
+      <span class="cf-hero-stat__label">Win rate{% if not closed_count %} (no closed deals){% endif %}</span>
     </div>
   </div>
-  <div class="cf-stage-distribution">
-    <div class="cf-kpi-label mb-2">Deal stage distribution</div>
+</section>
+
+{# ---------------- KPI row ---------------- #}
+<section class="cf-kpi-grid" aria-label="Key metrics">
+  {% call m.kpi_card("Total Contacts", total_contacts, "contacts", "blue", "People in your CRM", "stat-total-contacts", total_contacts) %}
+    <span class="cf-kpi__note">{{ m.icon('convert', 13) }}{{ converted_leads }} from converted leads</span>
+  {% endcall %}
+
+  {% call m.kpi_card("Total Leads", total_leads, "leads", "violet", "Prospects being worked", "stat-total-leads", total_leads) %}
+    {% set lead_items = [] %}
+    {% for status, count in lead_status_counts.items() %}{% set _ = lead_items.append((status, count, lead_tones[status])) %}{% endfor %}
+    {% if total_leads %}{{ m.segment_bar(lead_items, total_leads, "Leads by status") }}{% else %}<span class="cf-kpi__note">No leads recorded</span>{% endif %}
+  {% endcall %}
+
+  {% call m.kpi_card("Total Deals", total_deals, "deals", "slate", "All deals, every stage", "stat-total-deals", total_deals) %}
+    <span class="cf-kpi__note"><strong data-testid="stat-active-deals">{{ active_deals }}</strong> active · New, Qualified or Proposal</span>
+  {% endcall %}
+
+  {% call m.kpi_card("Open Pipeline Value", m.currency(open_pipeline_value), "pipeline", "amber", "New, Qualified and Proposal deals", "stat-open-pipeline-value", open_pipeline_value, 2) %}
+    {% set stage_items = [] %}
+    {% for stage in ["New", "Qualified", "Proposal"] %}{% set _ = stage_items.append((stage, deal_stage_counts.get(stage, 0), stage_tones[stage])) %}{% endfor %}
+    {% if active_deals %}{{ m.segment_bar(stage_items, active_deals, "Active deals by stage") }}{% else %}<span class="cf-kpi__note">No active deals</span>{% endif %}
+  {% endcall %}
+
+  {% call m.kpi_card("Won Deal Value", m.currency(won_deal_value), "trophy", "green", "Closed-won deals", "stat-won-deal-value", won_deal_value, 2) %}
+    <span class="cf-kpi__note">{{ m.icon('check', 13) }}{{ won_count }} won · {{ lost_count }} lost</span>
+  {% endcall %}
+</section>
+
+{# ---------------- Charts ---------------- #}
+<section class="cf-dash-grid" aria-label="Pipeline analytics">
+
+  {# Chart A -- Sales pipeline distribution (donut) #}
+  <article class="cf-panel cf-panel--chart cf-span-5 cf-reveal" style="--i: 1;">
+    {{ m.panel_head("Pipeline by stage", "How your deals are distributed right now", "pipeline", "blue") }}
     {% if total_deals %}
-      {% for stage, count in deal_stage_counts.items() %}
-        {{ m.stage_bar(stage, count, total_deals) }}
-      {% endfor %}
+    {% set C = 502.65 %}
+    {% set nonzero = deal_stage_counts.values()|select|list|length %}
+    {% set gap = 3 if nonzero > 1 else 0 %}
+    {% set ns = namespace(offset=0) %}
+    <div class="cf-donut-wrap">
+      <div class="cf-donut">
+        <svg viewBox="0 0 200 200" role="img" aria-label="Deal stage distribution donut chart">
+          <circle class="cf-donut__track" cx="100" cy="100" r="80"></circle>
+          <g transform="rotate(-90 100 100)">
+            {% for stage, count in deal_stage_counts.items() %}
+              {% if count %}
+                {% set seg_len = count / total_deals * C %}
+                {% set dash = [seg_len - gap, 0.5]|max %}
+                <circle class="cf-donut__seg cf-tone-{{ stage_tones.get(stage, 'slate') }}" cx="100" cy="100" r="80"
+                        stroke-dasharray="{{ '%.2f'|format(dash) }} {{ '%.2f'|format(C - dash) }}"
+                        stroke-dashoffset="{{ '%.2f'|format(-ns.offset) }}"
+                        data-dash="{{ '%.2f'|format(dash) }}" data-circ="{{ C }}"
+                        data-tip="{{ stage }} · {{ count }} {{ 'deal' if count == 1 else 'deals' }} ({{ (count / total_deals * 100)|round|int }}%)"
+                        tabindex="0" aria-label="{{ stage }}: {{ count }}"></circle>
+                {% set ns.offset = ns.offset + seg_len %}
+              {% endif %}
+            {% endfor %}
+          </g>
+        </svg>
+        <div class="cf-donut__center">
+          <span class="cf-donut__total" data-countup="{{ total_deals }}">{{ total_deals }}</span>
+          <span class="cf-donut__caption">{{ "deal" if total_deals == 1 else "deals" }}</span>
+        </div>
+      </div>
+      <ul class="cf-legend">
+        {% for stage, count in deal_stage_counts.items() %}
+        <li class="cf-legend__item cf-tone-{{ stage_tones.get(stage, 'slate') }}">
+          <i class="cf-legend__dot" aria-hidden="true"></i>
+          <span class="cf-legend__label">{{ stage }}</span>
+          <span class="cf-legend__value" data-testid="stage-count-{{ stage }}">{{ count }}</span>
+          <span class="cf-legend__pct">{{ (count / total_deals * 100)|round|int }}%</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
     {% else %}
-      {% call m.empty_state(compact=True) %}
-        <p class="empty-state-text mb-0">No deals yet.</p>
+      {% call m.empty_state(icon_name='pipeline') %}
+        <p class="cf-empty__title">No deals yet.</p>
+        <p class="cf-empty__text">The stage chart fills in as soon as you <a href="{{ url_for('deals.new_deal') }}">create a deal</a>.</p>
       {% endcall %}
     {% endif %}
-  </div>
-</div>
+  </article>
 
-<div class="cf-section-heading">Recent activity</div>
-<div class="cf-recent-grid">
-  <div class="cf-section-card">
-    <h2 class="cf-section-title">Recent Leads</h2>
-    {% if recent_leads %}
-    <ul class="cf-timeline">
-      {% for lead in recent_leads %}
-      <li class="cf-timeline-item">
-        <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}">{{ lead.name }}</a>
-        {{ m.lead_status_badge(lead.status) }}
+  {# Chart B -- Deal value by stage (horizontal bars) #}
+  <article class="cf-panel cf-panel--chart cf-span-7 cf-reveal" style="--i: 2;">
+    {{ m.panel_head("Deal value by stage", "Sum of current deal values in each stage — a snapshot, not a trend", "money", "amber") }}
+    {% set max_value = deal_stage_values.values()|max %}
+    {% set value_total = deal_stage_values.values()|sum %}
+    {% if total_deals and max_value > 0 %}
+    <ul class="cf-hbars">
+      {% for stage, value in deal_stage_values.items() %}
+      {% set pct = ((value / max_value) * 100)|float %}
+      <li class="cf-hbar cf-tone-{{ stage_tones.get(stage, 'slate') }}" style="--i: {{ loop.index0 }};">
+        <div class="cf-hbar__meta">
+          <span class="cf-hbar__label"><i class="cf-legend__dot" aria-hidden="true"></i>{{ stage }}</span>
+          <span class="cf-hbar__value">{{ m.currency(value) }}</span>
+        </div>
+        <div class="cf-hbar__track" data-tip="{{ stage }} · {{ m.currency(value) }} ({{ ((value / value_total) * 100)|float|round|int }}% of all deal value)">
+          <span class="cf-hbar__fill" style="--w: {{ '%.2f'|format(pct) }}%;"></span>
+        </div>
       </li>
       {% endfor %}
     </ul>
+    <div class="cf-chart-foot">
+      <span>Total recorded value</span>
+      <strong>{{ m.currency(value_total) }}</strong>
+    </div>
     {% else %}
-    {% call m.empty_state(compact=True) %}
-      <p class="empty-state-text mb-0">No leads yet.</p>
-    {% endcall %}
+      {% call m.empty_state(icon_name='money') %}
+        <p class="cf-empty__title">No deal value to chart yet.</p>
+        <p class="cf-empty__text">Values appear here once deals with a non-zero value exist.</p>
+      {% endcall %}
     {% endif %}
-  </div>
-  <div class="cf-section-card">
-    <h2 class="cf-section-title">Recent Deals</h2>
-    {% if recent_deals %}
-    <ul class="cf-timeline">
-      {% for deal in recent_deals %}
-      <li class="cf-timeline-item">
-        <a href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
-        {{ m.stage_badge(deal.stage) }}
+  </article>
+
+  {# Chart C -- Activity overview #}
+  <article class="cf-panel cf-panel--chart cf-span-7 cf-reveal" style="--i: 3;">
+    {{ m.panel_head("Activity overview", "Completion and mix of every logged activity", "activities", "violet") }}
+    {% if activity_total %}
+    {% set C2 = 314.16 %}
+    {% set done_len = complete_total / activity_total * C2 %}
+    <div class="cf-activity-chart">
+      <div class="cf-ring">
+        <svg viewBox="0 0 120 120" role="img" aria-label="Activity completion ring">
+          <circle class="cf-donut__track" cx="60" cy="60" r="50"></circle>
+          <g transform="rotate(-90 60 60)">
+            {% if pending_total %}
+            <circle class="cf-donut__seg cf-donut__seg--thin cf-tone-amber" cx="60" cy="60" r="50"
+                    stroke-dasharray="{{ '%.2f'|format(C2 - done_len) }} {{ '%.2f'|format(done_len) }}"
+                    stroke-dashoffset="{{ '%.2f'|format(-done_len) }}"
+                    data-dash="{{ '%.2f'|format(C2 - done_len) }}" data-circ="{{ C2 }}"
+                    data-tip="Pending · {{ pending_total }}" tabindex="0" aria-label="Pending: {{ pending_total }}"></circle>
+            {% endif %}
+            {% if complete_total %}
+            <circle class="cf-donut__seg cf-donut__seg--thin cf-tone-green" cx="60" cy="60" r="50"
+                    stroke-dasharray="{{ '%.2f'|format(done_len) }} {{ '%.2f'|format(C2 - done_len) }}"
+                    stroke-dashoffset="0"
+                    data-dash="{{ '%.2f'|format(done_len) }}" data-circ="{{ C2 }}"
+                    data-tip="Complete · {{ complete_total }}" tabindex="0" aria-label="Complete: {{ complete_total }}"></circle>
+            {% endif %}
+          </g>
+        </svg>
+        <div class="cf-ring__center">
+          <span class="cf-ring__value">{{ (complete_total / activity_total * 100)|round|int }}%</span>
+          <span class="cf-ring__caption">complete</span>
+        </div>
+      </div>
+
+      <div class="cf-activity-chart__side">
+        <div class="cf-mini-stats">
+          {{ m.stat_pill("Pending", pending_total, "amber") }}
+          {{ m.stat_pill("Complete", complete_total, "green") }}
+          {{ m.stat_pill("Past due", overdue_count, "coral") }}
+          {{ m.stat_pill("Coming up", upcoming_count, "blue") }}
+        </div>
+        {% set max_type = activity_type_counts.values()|max %}
+        <ul class="cf-vbars" aria-label="Activities by type">
+          {% for kind, count in activity_type_counts.items() %}
+          <li class="cf-vbar cf-tone-{{ type_tones.get(kind, 'slate') }}" style="--i: {{ loop.index0 }};" data-tip="{{ kind|capitalize }} · {{ count }}">
+            <span class="cf-vbar__value">{{ count }}</span>
+            <span class="cf-vbar__track"><span class="cf-vbar__fill" style="--h: {{ '%.2f'|format((count / max_type * 100) if max_type else 0) }}%;"></span></span>
+            <span class="cf-vbar__label">{{ m.icon(kind, 14) }}{{ kind|capitalize }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% else %}
+      {% call m.empty_state(icon_name='activities') %}
+        <p class="cf-empty__title">No activity data to chart yet.</p>
+        <p class="cf-empty__text">Calls, meetings, tasks and notes will be summarised here.</p>
+      {% endcall %}
+    {% endif %}
+  </article>
+
+  {# Chart D -- Lead pipeline composition #}
+  <article class="cf-panel cf-panel--chart cf-span-5 cf-reveal" style="--i: 4;">
+    {{ m.panel_head("Lead funnel", "Current status of every lead", "leads", "green") }}
+    {% if total_leads %}
+    <ol class="cf-funnel">
+      {% for status, count in lead_status_counts.items() %}
+      <li class="cf-funnel__row cf-tone-{{ lead_tones.get(status, 'slate') }}" style="--i: {{ loop.index0 }};">
+        <span class="cf-funnel__label">{{ status }}</span>
+        <span class="cf-funnel__track" data-tip="{{ status }} · {{ count }} of {{ total_leads }}">
+          <span class="cf-funnel__fill" style="--w: {{ '%.2f'|format(count / total_leads * 100) }}%;"></span>
+        </span>
+        <span class="cf-funnel__value">{{ count }}</span>
       </li>
       {% endfor %}
-    </ul>
+    </ol>
+    <div class="cf-chart-foot">
+      <span>{{ m.icon('convert', 14) }} Converted to contacts</span>
+      <strong>{{ converted_leads }} of {{ total_leads }}</strong>
+    </div>
     {% else %}
-    {% call m.empty_state(compact=True) %}
-      <p class="empty-state-text mb-0">No deals yet.</p>
-    {% endcall %}
+      {% call m.empty_state(icon_name='leads') %}
+        <p class="cf-empty__title">No lead data to chart yet.</p>
+        <p class="cf-empty__text"><a href="{{ url_for('leads.new_lead') }}">Add a lead</a> to start the funnel.</p>
+      {% endcall %}
     {% endif %}
-  </div>
-  <div class="cf-section-card">
-    <h2 class="cf-section-title">Recent Activities</h2>
+  </article>
+</section>
+
+{# ---------------- Recent records ---------------- #}
+<section class="cf-dash-grid" aria-label="Recent records">
+  <article class="cf-panel cf-span-7 cf-reveal" style="--i: 5;">
+    {% call m.panel_head("Recent Activities", "Latest five logged activities", "clock", "violet") %}
+      <a class="cf-link-more" href="{{ url_for('activities.list_activities') }}">View all{{ m.icon('arrow-right', 14) }}</a>
+    {% endcall %}
     {% if recent_activities %}
-    <ul class="cf-timeline">
+    <ol class="cf-feed">
       {% for activity in recent_activities %}
-      <li class="cf-timeline-item">
-        <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
-        {{ m.activity_type_badge(activity.type) }}
+      <li class="cf-feed__item">
+        {{ m.type_icon(activity.type, 36) }}
+        <div class="cf-feed__body">
+          <a class="cf-feed__title" href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+          <div class="cf-feed__meta">
+            <span>{{ m.icon('user', 13) }}{{ activity.contact.name if activity.contact else "No contact" }}</span>
+            <span>{{ m.icon('calendar', 13) }}{{ activity.due_date.strftime("%b %d, %Y") if activity.due_date else "No due date" }}</span>
+          </div>
+        </div>
+        {{ m.activity_status_badge(activity.status) }}
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+      {% call m.empty_state(compact=True, icon_name='activities') %}
+        <p class="cf-empty__title">No activities yet.</p>
+      {% endcall %}
+    {% endif %}
+  </article>
+
+  <div class="cf-span-5 cf-stack">
+    <article class="cf-panel cf-reveal" style="--i: 6;">
+      {% call m.panel_head("Recent Deals", None, "deals", "amber") %}
+        <a class="cf-link-more" href="{{ url_for('deals.list_deals') }}">View all{{ m.icon('arrow-right', 14) }}</a>
+      {% endcall %}
+      {% if recent_deals %}
+      <ul class="cf-rows">
+        {% for deal in recent_deals %}
+        <li class="cf-rows__item">
+          <div class="cf-rows__main">
+            <a class="cf-rows__title" href="{{ url_for('deals.edit_deal', deal_id=deal.id) }}">{{ deal.title }}</a>
+            <span class="cf-rows__sub">{{ deal.contact.name }}</span>
+          </div>
+          <span class="cf-rows__num">{{ m.currency(deal.value) }}</span>
+          {{ m.stage_badge(deal.stage) }}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        {% call m.empty_state(compact=True, icon_name='deals') %}
+          <p class="cf-empty__title">No deals yet.</p>
+        {% endcall %}
+      {% endif %}
+    </article>
+
+    <article class="cf-panel cf-reveal" style="--i: 7;">
+      {% call m.panel_head("Recent Leads", None, "leads", "green") %}
+        <a class="cf-link-more" href="{{ url_for('leads.list_leads') }}">View all{{ m.icon('arrow-right', 14) }}</a>
+      {% endcall %}
+      {% if recent_leads %}
+      <ul class="cf-rows">
+        {% for lead in recent_leads %}
+        <li class="cf-rows__item">
+          {{ m.avatar(lead.name, 32) }}
+          <div class="cf-rows__main">
+            <a class="cf-rows__title" href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}">{{ lead.name }}</a>
+            <span class="cf-rows__sub">{{ lead.company or "No company" }}</span>
+          </div>
+          {{ m.lead_status_badge(lead.status) }}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        {% call m.empty_state(compact=True, icon_name='leads') %}
+          <p class="cf-empty__title">No leads yet.</p>
+        {% endcall %}
+      {% endif %}
+    </article>
+  </div>
+</section>
+
+{# ---------------- Follow-ups (kept last: Overdue, then Upcoming) ---------------- #}
+<section class="cf-dash-grid" aria-label="Follow-ups">
+  <article class="cf-panel cf-panel--overdue cf-span-6 cf-reveal" style="--i: 8;">
+    {% call m.panel_head("Overdue Activities", "Pending items past their due date", "alert", "coral") %}
+      <span class="cf-count-badge cf-tone-coral">{{ overdue_count }}</span>
+    {% endcall %}
+    {% if overdue_activities %}
+    <ul class="cf-followups">
+      {% for activity in overdue_activities %}
+      {% set days_late = (today - activity.due_date).days %}
+      <li class="cf-followup cf-followup--late">
+        {{ m.type_icon(activity.type, 32) }}
+        <div class="cf-followup__body">
+          <a class="cf-followup__title" href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+          <span class="cf-followup__meta">{{ activity.contact.name if activity.contact else "No contact" }}</span>
+        </div>
+        <div class="cf-followup__when">
+          <span class="cf-followup__date">{{ activity.due_date }}</span>
+          <span class="cf-followup__rel">{{ days_late }} {{ "day" if days_late == 1 else "days" }} late</span>
+        </div>
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    {% call m.empty_state(compact=True) %}
-      <p class="empty-state-text mb-0">No activities yet.</p>
-    {% endcall %}
+      {% call m.empty_state(compact=True, icon_name='success') %}
+        <p class="cf-empty__title">Nothing overdue.</p>
+      {% endcall %}
     {% endif %}
-  </div>
-</div>
+  </article>
 
-<div class="cf-section-heading">Follow-ups</div>
-<div class="row g-3">
-  <div class="col-md-6">
-    <div class="cf-section-card">
-      <h2 class="cf-section-title">Overdue Activities</h2>
-      {% if overdue_activities %}
-      <ul class="cf-followup-list">
-        {% for activity in overdue_activities %}
-        <li class="cf-followup-item cf-followup-item--overdue">
-          {{ m.icon('alert', 15) }}
-          <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
-          <span class="cf-followup-date cf-overdue-marker">{{ activity.due_date }}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      {% call m.empty_state(compact=True) %}
-        <p class="empty-state-text mb-0">Nothing overdue.</p>
+  <article class="cf-panel cf-span-6 cf-reveal" style="--i: 9;">
+    {% call m.panel_head("Upcoming Activities", "Pending items due today or later", "clock", "blue") %}
+      <span class="cf-count-badge cf-tone-blue">{{ upcoming_count }}</span>
+    {% endcall %}
+    {% if upcoming_activities %}
+    <ul class="cf-followups">
+      {% for activity in upcoming_activities %}
+      {% set days_left = (activity.due_date - today).days %}
+      <li class="cf-followup">
+        {{ m.type_icon(activity.type, 32) }}
+        <div class="cf-followup__body">
+          <a class="cf-followup__title" href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+          <span class="cf-followup__meta">{{ activity.contact.name if activity.contact else "No contact" }}</span>
+        </div>
+        <div class="cf-followup__when">
+          <span class="cf-followup__date">{{ activity.due_date }}</span>
+          <span class="cf-followup__rel">{% if days_left == 0 %}Due today{% elif days_left == 1 %}Tomorrow{% else %}In {{ days_left }} days{% endif %}</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+      {% call m.empty_state(compact=True, icon_name='calendar') %}
+        <p class="cf-empty__title">Nothing upcoming.</p>
       {% endcall %}
-      {% endif %}
-    </div>
-  </div>
-  <div class="col-md-6">
-    <div class="cf-section-card">
-      <h2 class="cf-section-title">Upcoming Activities</h2>
-      {% if upcoming_activities %}
-      <ul class="cf-followup-list">
-        {% for activity in upcoming_activities %}
-        <li class="cf-followup-item">
-          {{ m.icon('clock', 15) }}
-          <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
-          <span class="cf-followup-date text-muted">{{ activity.due_date }}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      {% call m.empty_state(compact=True) %}
-        <p class="empty-state-text mb-0">Nothing upcoming.</p>
-      {% endcall %}
-      {% endif %}
-    </div>
-  </div>
-</div>
+    {% endif %}
+  </article>
+</section>
 {% endblock %}

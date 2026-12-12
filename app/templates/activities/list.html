@@ -2,92 +2,131 @@
 {% import "_macros.html" as m %}
 {% block title %}Activities - ClientFlow CRM{% endblock %}
 
-{% block content %}
-{{ m.page_header("Activities", "Add activity", url_for('activities.new_activity')) }}
+{#
+  Activities are grouped for scanning (overdue / upcoming / unscheduled
+  / completed) using the same local-date rule the route and dashboard
+  use: Pending with a due_date before `today` is overdue. Grouping is
+  presentation only -- the route's filtering and ordering are kept.
+#}
 
-<form method="get" class="cf-toolbar">
-  <div>
-    <select name="status" class="form-select">
-      <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
-      {% for value in ["Pending", "Complete"] %}
-        <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ value }}</option>
-      {% endfor %}
-    </select>
+{% block content %}
+{% set groups = namespace(late=[], soon=[], open=[], done=[]) %}
+{% for activity in activities %}
+  {% if activity.status == "Pending" and activity.due_date and activity.due_date < today %}
+    {% set groups.late = groups.late + [activity] %}
+  {% elif activity.status == "Pending" and activity.due_date %}
+    {% set groups.soon = groups.soon + [activity] %}
+  {% elif activity.status == "Pending" %}
+    {% set groups.open = groups.open + [activity] %}
+  {% else %}
+    {% set groups.done = groups.done + [activity] %}
+  {% endif %}
+{% endfor %}
+{% set count = activities|length %}
+
+{% call m.page_header("Activities", count ~ (" activity" if count == 1 else " activities") ~ (" match this filter" if status_filter or type_filter else " across calls, meetings, tasks and notes"), "Follow-ups") %}
+  <a href="{{ url_for('activities.new_activity') }}" class="btn cf-btn cf-btn--primary">{{ m.icon('plus', 16) }}<span>Add activity</span></a>
+{% endcall %}
+
+<div class="cf-summary-strip cf-reveal" style="--i: 1;" aria-label="Activities in this view">
+  {{ m.stat_pill("Past due", groups.late|length, "coral") }}
+  {{ m.stat_pill("Scheduled", groups.soon|length, "blue") }}
+  {{ m.stat_pill("No due date", groups.open|length, "slate") }}
+  {{ m.stat_pill("Completed", groups.done|length, "green") }}
+</div>
+
+<div class="cf-toolbar cf-reveal" style="--i: 2;">
+  <form method="get" class="cf-toolbar__form">
+    <label class="cf-select">
+      <span class="visually-hidden">Status</span>
+      <select name="status" class="form-select">
+        <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
+        {% for value in ["Pending", "Complete"] %}
+          <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="cf-select">
+      <span class="visually-hidden">Type</span>
+      <select name="type" class="form-select">
+        <option value="" {% if not type_filter %}selected{% endif %}>All types</option>
+        {% for value in ["call", "meeting", "task", "note"] %}
+          <option value="{{ value }}" {% if type_filter == value %}selected{% endif %}>{{ value|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn cf-btn cf-btn--glass">{{ m.icon('filter', 15) }}<span>Filter</span></button>
+    {% if status_filter or type_filter %}
+      <a href="{{ url_for('activities.list_activities') }}" class="btn cf-btn cf-btn--ghost">{{ m.icon('close', 14) }}<span>Reset</span></a>
+    {% endif %}
+  </form>
+  {% if activities %}{{ m.quick_find("cfActivityGroups", "Quick find by title or contact") }}{% endif %}
+</div>
+
+{% macro activity_item(activity, late=False) %}
+<article class="cf-activity{{ ' cf-row-overdue' if late }}{{ ' is-done' if activity.status == 'Complete' }}" data-qf-row>
+  {{ m.type_icon(activity.type, 40) }}
+  <div class="cf-activity__body">
+    <a class="cf-activity__title" href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
+    <div class="cf-activity__meta">
+      {{ m.activity_type_badge(activity.type) }}
+      {% if activity.contact %}
+        <a class="cf-meta-link" href="{{ url_for('contacts.edit_contact', contact_id=activity.contact.id) }}">{{ m.avatar(activity.contact.name, 20) }}{{ activity.contact.name }}</a>
+      {% else %}
+        <span class="cf-muted">No contact</span>
+      {% endif %}
+    </div>
   </div>
-  <div>
-    <select name="type" class="form-select">
-      <option value="" {% if not type_filter %}selected{% endif %}>All types</option>
-      {% for value in ["call", "meeting", "task", "note"] %}
-        <option value="{{ value }}" {% if type_filter == value %}selected{% endif %}>{{ value|capitalize }}</option>
-      {% endfor %}
-    </select>
+  <div class="cf-activity__when{{ ' cf-overdue-marker' if late }}">
+    {% if activity.due_date %}
+      {{ m.icon('alert' if late else 'calendar', 14) }}
+      <span>{{ activity.due_date }}</span>
+      {% if late %}{% set d = (today - activity.due_date).days %}<small>{{ d }} {{ "day" if d == 1 else "days" }} late</small>
+      {% elif activity.status == "Pending" %}{% set d = (activity.due_date - today).days %}<small>{% if d == 0 %}Due today{% elif d == 1 %}Tomorrow{% else %}In {{ d }} days{% endif %}</small>{% endif %}
+    {% else %}
+      <span class="cf-muted">No due date</span>
+    {% endif %}
   </div>
-  <div>
-    <button type="submit" class="btn btn-outline-secondary">Filter</button>
+  <div class="cf-activity__status">{{ m.activity_status_badge(activity.status) }}</div>
+  <div class="cf-activity__actions">
+    {{ m.edit_button(url_for('activities.edit_activity', activity_id=activity.id), "Edit " ~ activity.title) }}
+    {{ m.delete_button(url_for('activities.delete_activity', activity_id=activity.id), "Delete this activity?", "Delete", icon_only=True) }}
   </div>
-</form>
+</article>
+{% endmacro %}
 
 {% if activities %}
-<div class="cf-table-card cf-table-scroll">
-<table class="table table-hover align-middle">
-  <thead>
-    <tr>
-      <th>Title</th>
-      <th>Type</th>
-      <th>Due date</th>
-      <th>Status</th>
-      <th>Contact</th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for activity in activities %}
-    {% set is_overdue = activity.status == "Pending" and activity.due_date and activity.due_date < today %}
-    <tr{% if is_overdue %} class="cf-row-overdue"{% endif %}>
-      <td>
-        <a href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}">{{ activity.title }}</a>
-      </td>
-      <td>{{ m.activity_type_badge(activity.type) }}</td>
-      <td class="cf-due-date{{ ' cf-overdue-marker' if is_overdue else '' }}">
-        {% if activity.due_date %}{{ m.icon('alert' if is_overdue else 'clock', 14) }}{% endif %}{{ activity.due_date or "—" }}
-      </td>
-      <td>{{ m.activity_status_badge(activity.status) }}</td>
-      <td>
-        {% if activity.contact %}
-        <div class="cf-row-identity">
-          {{ m.avatar(activity.contact.name, 28) }}
-          <a href="{{ url_for('contacts.edit_contact', contact_id=activity.contact.id) }}">{{ activity.contact.name }}</a>
-        </div>
-        {% else %}
-        <span class="text-muted">—</span>
-        {% endif %}
-      </td>
-      <td class="text-end">
-        <a
-          href="{{ url_for('activities.edit_activity', activity_id=activity.id) }}"
-          class="btn btn-sm btn-outline-secondary"
-        >{{ m.icon('edit', 14) }}Edit</a>
-        {{ m.delete_button(url_for('activities.delete_activity', activity_id=activity.id), "Delete this activity?") }}
-      </td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<div class="cf-activity-groups cf-reveal" style="--i: 3;" id="cfActivityGroups">
+  {% for key, title, tone, icon_name, items in [
+      ("late", "Past due", "coral", "alert", groups.late),
+      ("soon", "Scheduled", "blue", "calendar", groups.soon),
+      ("open", "No due date", "slate", "note", groups.open),
+      ("done", "Completed", "green", "check", groups.done)] %}
+    {% if items %}
+    <section class="cf-activity-group cf-activity-group--{{ key }}" aria-label="{{ title }}">
+      <header class="cf-activity-group__head cf-tone-{{ tone }}">
+        <span class="cf-activity-group__icon">{{ m.icon(icon_name, 15) }}</span>
+        <h2 class="cf-activity-group__title">{{ title }}</h2>
+        <span class="cf-count-badge cf-tone-{{ tone }}">{{ items|length }}</span>
+      </header>
+      <div class="cf-activity-group__list">
+        {% for activity in items %}{{ activity_item(activity, key == "late") }}{% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  {% endfor %}
+  <p class="cf-qf-empty cf-empty cf-empty--compact" hidden>No activities in this list match your quick find.</p>
 </div>
 {% else %}
   {% if status_filter or type_filter %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No activities match this filter.
-        <a href="{{ url_for('activities.list_activities') }}">Clear filter</a>
-      </p>
+    {% call m.empty_state(icon_name='filter') %}
+      <p class="cf-empty__title">No activities match this filter.</p>
+      <p class="cf-empty__text"><a href="{{ url_for('activities.list_activities') }}">Clear filter</a></p>
     {% endcall %}
   {% else %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No activities yet.
-        <a href="{{ url_for('activities.new_activity') }}">Add your first activity</a>.
-      </p>
+    {% call m.empty_state(icon_name='activities') %}
+      <p class="cf-empty__title">No activities yet.</p>
+      <p class="cf-empty__text"><a href="{{ url_for('activities.new_activity') }}">Add your first activity</a> to plan your follow-ups.</p>
     {% endcall %}
   {% endif %}
 {% endif %}

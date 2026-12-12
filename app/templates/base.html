@@ -2,6 +2,37 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>
+    /* Anti-flash theme bootstrap. Must run before any stylesheet is
+       applied, so the correct data-theme is already on <html> at
+       first paint -- never a flash of the wrong theme. Guarded
+       end-to-end: an unavailable or corrupted localStorage (private
+       browsing, quota, disabled by policy, a tampered value) is
+       treated the same as "no preference yet" and falls back to the
+       OS setting, never throwing. */
+    (function () {
+      var mode = "system";
+      try {
+        var stored = window.localStorage.getItem("cf-theme");
+        if (stored === "light" || stored === "dark" || stored === "system") {
+          mode = stored;
+        }
+      } catch (err) {
+        mode = "system";
+      }
+      var isDark = mode === "dark";
+      if (mode === "system") {
+        try {
+          isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        } catch (err) {
+          isDark = false;
+        }
+      }
+      var root = document.documentElement;
+      root.setAttribute("data-theme", isDark ? "dark" : "light");
+      root.setAttribute("data-theme-mode", mode);
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ClientFlow CRM{% endblock %}</title>
   <link
@@ -10,83 +41,198 @@
   >
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
-  <div class="cf-app-shell">
-    {% if current_user.is_authenticated %}
-    <nav class="cf-sidebar offcanvas-lg offcanvas-start" tabindex="-1" id="cfSidebarDrawer" aria-labelledby="cfSidebarLabel">
-      <div class="cf-sidebar-header">
-        <a class="cf-sidebar-brand" href="{{ url_for('main.index') }}" id="cfSidebarLabel">
-          <span class="cf-sidebar-brand-mark">CF</span>
-          <span class="cf-sidebar-brand-text">ClientFlow CRM</span>
-        </a>
-        <button type="button" class="btn-close btn-close-white d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#cfSidebarDrawer" aria-label="Close navigation"></button>
-      </div>
+{% import "_macros.html" as m %}
+{% set authed = current_user.is_authenticated %}
+<body class="{{ 'cf-body--app' if authed else 'cf-body--auth' }}">
+  {% macro _theme_toggle_buttons() %}
+    <button type="button" class="cf-theme-btn" data-theme-set="light" aria-pressed="false" aria-label="Light theme" data-tip="Light">
+      <svg class="cf-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+    </button>
+    <button type="button" class="cf-theme-btn" data-theme-set="dark" aria-pressed="false" aria-label="Dark theme" data-tip="Dark">
+      <svg class="cf-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+    </button>
+    <button type="button" class="cf-theme-btn" data-theme-set="system" aria-pressed="false" aria-label="System theme" data-tip="System">
+      <svg class="cf-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>
+    </button>
+  {% endmacro %}
 
-      <ul class="cf-sidebar-nav">
-        <li>
-          <a class="cf-sidebar-link{{ ' active' if request.blueprint == 'main' }}" href="{{ url_for('main.index') }}">
-            {{ m.icon('dashboard') }}<span>Dashboard</span>
-          </a>
-        </li>
-        <li>
-          <a class="cf-sidebar-link{{ ' active' if request.blueprint == 'contacts' }}" href="{{ url_for('contacts.list_contacts') }}">
-            {{ m.icon('contacts') }}<span>Contacts</span>
-          </a>
-        </li>
-        <li>
-          <a class="cf-sidebar-link{{ ' active' if request.blueprint == 'leads' }}" href="{{ url_for('leads.list_leads') }}">
-            {{ m.icon('leads') }}<span>Leads</span>
-          </a>
-        </li>
-        <li>
-          <a class="cf-sidebar-link{{ ' active' if request.blueprint == 'deals' }}" href="{{ url_for('deals.list_deals') }}">
-            {{ m.icon('deals') }}<span>Deals</span>
-          </a>
-        </li>
-        <li>
-          <a class="cf-sidebar-link{{ ' active' if request.blueprint == 'activities' }}" href="{{ url_for('activities.list_activities') }}">
-            {{ m.icon('activities') }}<span>Activities</span>
-          </a>
-        </li>
-      </ul>
-
-      <div class="cf-sidebar-footer">
-        <div class="cf-sidebar-user">
-          <span class="cf-sidebar-avatar">{{ (current_user.name or current_user.email)[0]|upper }}</span>
-          <span class="cf-sidebar-user-email">{{ current_user.name or current_user.email }}</span>
-        </div>
-        <form method="post" action="{{ url_for('auth.logout') }}" class="cf-sidebar-logout">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="cf-sidebar-logout-btn">{{ m.icon('logout', 16) }}<span>Log out</span></button>
-        </form>
-      </div>
-    </nav>
-    {% endif %}
-
-    <div class="cf-main">
-      {% if current_user.is_authenticated %}
-      <div class="cf-topbar d-lg-none">
-        <button class="cf-sidebar-toggle" type="button" data-bs-toggle="offcanvas" data-bs-target="#cfSidebarDrawer" aria-controls="cfSidebarDrawer" aria-label="Open navigation">
-          {{ m.icon('menu') }}
-        </button>
-        <span class="cf-topbar-brand">ClientFlow CRM</span>
+  {% macro _flashes() %}
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div class="cf-flash-stack" aria-live="polite">
+        {% for category, message in messages %}
+          {% set flash_icon = {"success": "success", "danger": "alert", "warning": "alert", "info": "info"}.get(category, "info") %}
+          <div class="alert alert-{{ category }} cf-flash fade show" role="alert">
+            <span class="cf-flash__icon">{{ m.icon(flash_icon, 18) }}</span>
+            <span class="cf-flash__text">{{ message }}</span>
+            <button type="button" class="cf-flash__close" data-bs-dismiss="alert" aria-label="Dismiss notification">{{ m.icon('close', 15) }}</button>
+          </div>
+        {% endfor %}
       </div>
       {% endif %}
+    {% endwith %}
+  {% endmacro %}
 
-      <main class="cf-content">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-          {% if messages %}
-            {% for category, message in messages %}
-              <div class="alert alert-{{ category }}" role="alert">{{ message }}</div>
+  <div class="cf-ambient" aria-hidden="true">
+    <span class="cf-orb cf-orb--a"></span>
+    <span class="cf-orb cf-orb--b"></span>
+    <span class="cf-orb cf-orb--c"></span>
+  </div>
+
+  {% if authed %}
+  {% set nav_items = [
+    ("main", "main.index", "Dashboard", "dashboard"),
+    ("contacts", "contacts.list_contacts", "Contacts", "contacts"),
+    ("leads", "leads.list_leads", "Leads", "leads"),
+    ("deals", "deals.list_deals", "Deals", "deals"),
+    ("activities", "activities.list_activities", "Activities", "activities"),
+  ] %}
+  {% set section_names = {"main": "Dashboard", "contacts": "Contacts", "leads": "Leads", "deals": "Deals", "activities": "Activities"} %}
+  {% set display_name = current_user.name or current_user.email %}
+
+  <div class="cf-shell">
+    <aside class="cf-sidebar offcanvas-lg offcanvas-start" tabindex="-1" id="cfSidebarDrawer" aria-label="Main navigation">
+      <div class="cf-sidebar__panel">
+        <div class="cf-sidebar__head">
+          <a class="cf-brand" href="{{ url_for('main.index') }}">
+            <span class="cf-brand__mark" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15c3-6 6-9 9-9s3 4 7 4"/><path d="M4 19c3-4 6-6 9-6s3 2 7 2"/></svg>
+            </span>
+            <span class="cf-brand__text">ClientFlow <span>CRM</span></span>
+          </a>
+          <button type="button" class="cf-icon-btn d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#cfSidebarDrawer" aria-label="Close navigation">{{ m.icon('close', 18) }}</button>
+        </div>
+
+        <nav class="cf-nav">
+          <div class="cf-nav__label">Workspace</div>
+          <ul class="cf-nav__list">
+            {% for bp, endpoint, label, icon_name in nav_items %}
+            <li>
+              <a class="cf-nav__link{{ ' is-active' if request.blueprint == bp }}" href="{{ url_for(endpoint) }}"{% if request.blueprint == bp %} aria-current="page"{% endif %}>
+                <span class="cf-nav__icon">{{ m.icon(icon_name, 18) }}</span>
+                <span class="cf-nav__text">{{ label }}</span>
+              </a>
+            </li>
             {% endfor %}
-          {% endif %}
-        {% endwith %}
+          </ul>
 
+          <div class="cf-nav__label">Create</div>
+          <ul class="cf-nav__list cf-nav__list--compact">
+            <li><a class="cf-nav__link cf-nav__link--sub" href="{{ url_for('contacts.new_contact') }}"><span class="cf-nav__icon">{{ m.icon('plus', 16) }}</span><span class="cf-nav__text">New contact</span></a></li>
+            <li><a class="cf-nav__link cf-nav__link--sub" href="{{ url_for('leads.new_lead') }}"><span class="cf-nav__icon">{{ m.icon('plus', 16) }}</span><span class="cf-nav__text">New lead</span></a></li>
+            <li><a class="cf-nav__link cf-nav__link--sub" href="{{ url_for('deals.new_deal') }}"><span class="cf-nav__icon">{{ m.icon('plus', 16) }}</span><span class="cf-nav__text">New deal</span></a></li>
+            <li><a class="cf-nav__link cf-nav__link--sub" href="{{ url_for('activities.new_activity') }}"><span class="cf-nav__icon">{{ m.icon('plus', 16) }}</span><span class="cf-nav__text">New activity</span></a></li>
+          </ul>
+        </nav>
+
+        <div class="cf-sidebar__foot">
+          <div class="cf-usercard">
+            {{ m.avatar(display_name, 36) }}
+            <div class="cf-usercard__text">
+              <span class="cf-usercard__name">{{ current_user.name or "Signed in" }}</span>
+              <span class="cf-usercard__email">{{ current_user.email }}</span>
+            </div>
+          </div>
+          <form method="post" action="{{ url_for('auth.logout') }}" class="cf-logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="cf-logout__btn">{{ m.icon('logout', 16) }}<span>Log out</span></button>
+          </form>
+        </div>
+      </div>
+    </aside>
+
+    <div class="cf-main">
+      <header class="cf-topbar">
+        <button class="cf-icon-btn cf-topbar__menu d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#cfSidebarDrawer" aria-controls="cfSidebarDrawer" aria-label="Open navigation">
+          {{ m.icon('menu', 20) }}
+        </button>
+
+        <nav class="cf-crumbs" aria-label="Breadcrumb">
+          <ol>
+            <li class="cf-crumbs__root">ClientFlow</li>
+            <li aria-current="page">{{ section_names.get(request.blueprint, "Workspace") }}</li>
+          </ol>
+        </nav>
+
+        <form method="get" action="{{ url_for('contacts.list_contacts') }}" class="cf-topsearch" role="search">
+          {{ m.icon('search', 16) }}
+          <label class="visually-hidden" for="cfGlobalSearch">Search contacts</label>
+          <input id="cfGlobalSearch" type="search" name="q" placeholder="Search contacts by name or company" autocomplete="off" data-shortcut="/">
+          <kbd class="cf-kbd" aria-hidden="true">/</kbd>
+        </form>
+
+        <div class="cf-topbar__actions">
+          <div class="dropdown">
+            <button class="btn cf-btn cf-btn--primary cf-btn--sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+              {{ m.icon('plus', 16) }}<span class="d-none d-sm-inline">New</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end cf-menu">
+              <li><a class="dropdown-item" href="{{ url_for('contacts.new_contact') }}">{{ m.icon('contacts', 16) }}Contact</a></li>
+              <li><a class="dropdown-item" href="{{ url_for('leads.new_lead') }}">{{ m.icon('leads', 16) }}Lead</a></li>
+              <li><a class="dropdown-item" href="{{ url_for('deals.new_deal') }}">{{ m.icon('deals', 16) }}Deal</a></li>
+              <li><a class="dropdown-item" href="{{ url_for('activities.new_activity') }}">{{ m.icon('activities', 16) }}Activity</a></li>
+            </ul>
+          </div>
+
+          <div class="cf-theme-switcher" role="group" aria-label="Theme">
+            {{ _theme_toggle_buttons() }}
+          </div>
+
+          <div class="dropdown">
+            <button class="cf-userchip" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu">
+              {{ m.avatar(display_name, 30) }}
+              <span class="cf-userchip__chev">{{ m.icon('chevron-down', 14) }}</span>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end cf-menu cf-menu--account">
+              <div class="cf-menu__header">
+                <span class="cf-menu__name">{{ current_user.name or "Signed in as" }}</span>
+                <span class="cf-menu__email">{{ current_user.email }}</span>
+              </div>
+              <form method="post" action="{{ url_for('auth.logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="dropdown-item cf-menu__danger">{{ m.icon('logout', 16) }}Sign out</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="cf-content" id="main">
+        {{ _flashes() }}
         {% block content %}{% endblock %}
       </main>
     </div>
   </div>
 
+  <div class="modal fade cf-modal" id="cfConfirmModal" tabindex="-1" aria-labelledby="cfConfirmTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="cf-modal__icon">{{ m.icon('alert', 22) }}</div>
+        <h2 class="cf-modal__title" id="cfConfirmTitle">Please confirm</h2>
+        <p class="cf-modal__message" data-confirm-message></p>
+        <div class="cf-modal__actions">
+          <button type="button" class="btn cf-btn cf-btn--ghost" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn cf-btn cf-btn--danger" data-confirm-accept>Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="cf-auth-shell">
+    <div class="cf-theme-switcher cf-theme-switcher--floating" role="group" aria-label="Theme">
+      {{ _theme_toggle_buttons() }}
+    </div>
+    <main class="cf-auth-main" id="main">
+      {{ _flashes() }}
+      {% block auth_content %}{% endblock %}
+    </main>
+  </div>
+  {% endif %}
+
+  <div class="cf-tooltip" role="tooltip" id="cfTooltip" hidden></div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

@@ -3,92 +3,105 @@
 {% block title %}Leads - ClientFlow CRM{% endblock %}
 
 {% block content %}
-{{ m.page_header("Leads", "Add lead", url_for('leads.new_lead')) }}
+{% set count = leads|length %}
+{% set filtered = query_text or status_filter or priority_filter %}
+{% set status_tones = {"New": "blue", "Contacted": "amber", "Qualified": "green", "Lost": "coral"} %}
 
-<form method="get" class="cf-toolbar">
-  <div style="max-width: 280px;">
+{% call m.page_header("Leads", (count ~ (" lead" if count == 1 else " leads") ~ (" match your filters" if filtered else " in your pipeline")), "Pipeline") %}
+  <a href="{{ url_for('leads.new_lead') }}" class="btn cf-btn cf-btn--primary">{{ m.icon('plus', 16) }}<span>Add lead</span></a>
+{% endcall %}
+
+<div class="cf-summary-strip cf-reveal" style="--i: 1;" aria-label="Leads in this view by status">
+  {% for status in ["New", "Contacted", "Qualified", "Lost"] %}
+    {{ m.stat_pill(status, leads|selectattr("status", "equalto", status)|list|length, status_tones[status],
+                   url_for('leads.list_leads', q=query_text or None, priority=priority_filter or None, status=(None if status_filter == status else status)),
+                   status_filter == status) }}
+  {% endfor %}
+  {{ m.stat_pill("Converted", leads|selectattr("is_converted")|list|length, "violet") }}
+</div>
+
+<div class="cf-toolbar cf-reveal" style="--i: 2;">
+  <form method="get" class="cf-toolbar__form" role="search">
     {{ m.search_field("q", query_text, "Search by name or company") }}
-  </div>
-  <div>
-    <select name="status" class="form-select">
-      <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
-      {% for value in ["New", "Contacted", "Qualified", "Lost"] %}
-        <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ value }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div>
-    <select name="priority" class="form-select">
-      <option value="" {% if not priority_filter %}selected{% endif %}>All priorities</option>
-      {% for value in ["Low", "Medium", "High"] %}
-        <option value="{{ value }}" {% if priority_filter == value %}selected{% endif %}>{{ value }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div>
-    <button type="submit" class="btn btn-outline-secondary">Filter</button>
-  </div>
-</form>
+    <label class="cf-select">
+      <span class="visually-hidden">Status</span>
+      <select name="status" class="form-select">
+        <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
+        {% for value in ["New", "Contacted", "Qualified", "Lost"] %}
+          <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="cf-select">
+      <span class="visually-hidden">Priority</span>
+      <select name="priority" class="form-select">
+        <option value="" {% if not priority_filter %}selected{% endif %}>All priorities</option>
+        {% for value in ["Low", "Medium", "High"] %}
+          <option value="{{ value }}" {% if priority_filter == value %}selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn cf-btn cf-btn--glass">{{ m.icon('filter', 15) }}<span>Apply</span></button>
+    {% if filtered %}
+      <a href="{{ url_for('leads.list_leads') }}" class="btn cf-btn cf-btn--ghost">{{ m.icon('close', 14) }}<span>Reset</span></a>
+    {% endif %}
+  </form>
+</div>
 
 {% if leads %}
-<div class="cf-table-card cf-table-scroll">
-<table class="table table-hover align-middle">
-  <thead>
-    <tr>
-      <th>Lead</th>
-      <th>Status</th>
-      <th>Priority</th>
-      <th>Source</th>
-      <th></th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for lead in leads %}
-    <tr>
-      <td>
-        <div class="cf-row-identity">
-          {{ m.avatar(lead.name) }}
-          <div class="cf-row-identity-text">
-            <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}">{{ lead.name }}</a>
-            <div class="cf-row-identity-sub">{{ lead.company or "—" }}</div>
-          </div>
-        </div>
-      </td>
-      <td>{{ m.lead_status_badge(lead.status) }}</td>
-      <td>{{ m.priority_badge(lead.priority) }}</td>
-      <td class="text-muted">{{ lead.source or "—" }}</td>
-      <td>
-        {% if lead.is_converted %}
-          <span class="badge-soft badge-soft-success">Converted</span>
-        {% endif %}
-      </td>
-      <td class="text-end">
-        <a
-          href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}"
-          class="btn btn-sm btn-outline-secondary"
-        >{{ m.icon('edit', 14) }}Edit</a>
-        {{ m.delete_button(url_for('leads.delete_lead', lead_id=lead.id), "Delete this lead?") }}
-      </td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<div class="cf-table-panel cf-reveal" style="--i: 3;">
+  <table class="cf-table cf-table--stack">
+    <thead>
+      <tr>
+        <th scope="col">Lead</th>
+        <th scope="col">Status</th>
+        <th scope="col">Priority</th>
+        <th scope="col">Source</th>
+        <th scope="col">Conversion</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for lead in leads %}
+      <tr>
+        <td data-label="Lead">
+          {{ m.identity(lead.name, lead.company or lead.email or "No company", url_for('leads.edit_lead', lead_id=lead.id)) }}
+        </td>
+        <td data-label="Status">{{ m.lead_status_badge(lead.status) }}</td>
+        <td data-label="Priority">{{ m.priority_badge(lead.priority) }}</td>
+        <td data-label="Source">
+          {% if lead.source %}<span class="cf-company">{{ m.icon('tag', 14) }}{{ lead.source }}</span>{% else %}<span class="cf-muted">—</span>{% endif %}
+        </td>
+        <td data-label="Conversion">
+          {% if lead.is_converted %}
+            {{ m.chip("Converted", "violet", "check") }}
+          {% else %}
+            <form method="post" action="{{ url_for('leads.convert_lead', lead_id=lead.id) }}" class="d-inline"
+                  data-confirm="Convert {{ lead.name }} into a new contact?" data-confirm-action="Convert" data-confirm-tone="primary">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn cf-btn cf-btn--soft cf-btn--xs">{{ m.icon('convert', 14) }}<span>Convert</span></button>
+            </form>
+          {% endif %}
+        </td>
+        <td class="cf-table__actions">
+          {{ m.edit_button(url_for('leads.edit_lead', lead_id=lead.id), "Edit " ~ lead.name) }}
+          {{ m.delete_button(url_for('leads.delete_lead', lead_id=lead.id), "Delete this lead?", "Delete", icon_only=True) }}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% else %}
-  {% if query_text or status_filter or priority_filter %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No leads match your search or filters.
-        <a href="{{ url_for('leads.list_leads') }}">Clear search and filters</a>
-      </p>
+  {% if filtered %}
+    {% call m.empty_state(icon_name='filter') %}
+      <p class="cf-empty__title">No leads match your search or filters.</p>
+      <p class="cf-empty__text"><a href="{{ url_for('leads.list_leads') }}">Clear search and filters</a></p>
     {% endcall %}
   {% else %}
-    {% call m.empty_state() %}
-      <p class="empty-state-text">
-        No leads yet.
-        <a href="{{ url_for('leads.new_lead') }}">Add your first lead</a>.
-      </p>
+    {% call m.empty_state(icon_name='leads') %}
+      <p class="cf-empty__title">No leads yet.</p>
+      <p class="cf-empty__text"><a href="{{ url_for('leads.new_lead') }}">Add your first lead</a> to start tracking prospects.</p>
     {% endcall %}
   {% endif %}
 {% endif %}
