@@ -1,0 +1,35 @@
+# ClientFlow CRM -- Jenkins controller plugins (installed at image build time
+# by jenkins-plugin-cli; see jenkins/Dockerfile).
+#
+# Minimum set required by JENKINS_IMPLEMENTATION_PLAN.md. Top-level plugins
+# are pinned to the versions the Jenkins update center offered for Jenkins
+# 2.580.3 on 2026-12-12 (none had an active security warning). Their
+# dependencies are resolved by jenkins-plugin-cli at build time; the full
+# resolved list is printed in the build log and recorded in the J1 report.
+#
+# Deliberately NOT installed:
+#   blueocean           -- not recommended / not needed
+#   github              -- no webhook (Poll SCM) and no commit status (Q2, Q6);
+#                          the git plugin clones the public repository
+#   matrix-auth         -- built-in "logged-in users can do anything" is enough
+#   pipeline-graph-view -- optional; may be added later for evidence
+#
+# To upgrade: change a version below, rebuild the image (new tag suffix),
+# and record the change.
+
+# Declarative Pipeline (Jenkinsfile) support
+workflow-aggregator:608.v67378e9d3db_1
+# Clone the repository from GitHub (Pipeline script from SCM, Poll SCM)
+git:5.11.1
+# agent { docker { ... } } for the Python test stage
+docker-workflow:653.v2f2c08eff0ec
+# withCredentials(...) for the Docker Hub token
+credentials-binding:728.v902a_273b_8947
+# Publish pytest JUnit results
+junit:1458.1460.vd53b_087eeb_2c
+# timestamps() in console logs
+timestamper:1.32
+# cleanWs() after builds
+ws-cleanup:0.49
+# Stage view on the job page (evidence screenshots)
+pipeline-stage-view:2.41

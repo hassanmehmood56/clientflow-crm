@@ -1,0 +1,25 @@
+# ClientFlow CRM -- Compose override used ONLY by the Jenkins smoke test.
+#
+# Always used together with the base file and an explicit, per-build
+# project name (see Jenkinsfile, smokeCompose()):
+#   docker compose -p clientflow-ci-jenkins-<BUILD_NUMBER> \
+#     -f compose.yaml -f compose.jenkins.yaml ...
+#
+# Differences from compose.yaml (which stays unchanged):
+# - web uses the image built by THIS Jenkins build (CI_IMAGE), never
+#   clientflow-crm:local; it is never built or pulled by Compose.
+# - No host port is published (no clash with a local app on 8000);
+#   smoke checks run inside the web container.
+# - Nothing restarts automatically after the build's cleanup.
+# Not used by GitHub Actions or by the local stack.
+
+services:
+  web:
+    image: ${CI_IMAGE:?CI_IMAGE must be set by the Jenkinsfile}
+    build: !reset null
+    pull_policy: never
+    ports: !reset []
+    restart: "no"
+
+  db:
+    restart: "no"

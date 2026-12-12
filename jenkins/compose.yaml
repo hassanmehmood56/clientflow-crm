@@ -1,0 +1,68 @@
+# ClientFlow CRM -- Jenkins controller (Phase J2 of JENKINS_IMPLEMENTATION_PLAN.md).
+#
+# Start / stop (from the repository root):
+#   docker compose -f jenkins/compose.yaml up -d
+#   docker compose -f jenkins/compose.yaml stop
+# NEVER use `down -v` on this project: it would delete all Jenkins data.
+#
+# Security summary (plan section 4):
+# - The UI is published on 127.0.0.1 only -- not reachable from the network.
+# - No agent port: 50000 is neither published nor opened inside the container.
+# - The Jenkins process runs as the unprivileged `jenkins` user (uid 1000).
+# - /var/run/docker.sock is mounted so pipelines can use Docker Desktop's
+#   engine. THIS IS EFFECTIVELY DOCKER-ENGINE ADMINISTRATOR ACCESS: anything
+#   that can run a pipeline step can control every container and volume on
+#   this PC. Controls S1-S10 in the plan apply.
+# - Docker Desktop exposes the socket inside containers as root:root, mode
+#   660, so the jenkins user gets the socket's group (GID 0) as a
+#   SUPPLEMENTARY group (group_add). The process is still uid 1000, never
+#   root; there is no sudo in the image and the container is not privileged.
+# - Not mounted: Windows user folders, the CRM repository, or any host path
+#   other than the Docker socket.
+
+name: clientflow-jenkins
+
+services:
+  jenkins:
+    image: clientflow-jenkins:2.580.3-2
+    container_name: clientflow-jenkins
+    # Explicit non-root user (same as the image default).
+    user: "1000:1000"
+    # Supplementary group of the Docker socket (root:root 660 on Docker
+    # Desktop). Verified in J2: without it Docker access is denied.
+    group_add:
+      - "0"
+    ports:
+      # Localhost only. Never change to "8080:8080" (that binds all
+      # interfaces). Port 50000 (agents) is deliberately not published.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - clientflow_jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      TZ: Asia/Karachi
+      # 1 GB heap inside the 2 GB container limit; JVM time zone matches TZ.
+      JAVA_OPTS: "-Xmx1g -Duser.timezone=Asia/Karachi"
+      # -1 disables the inbound agent (JNLP) listener entirely.
+      JENKINS_SLAVE_AGENT_PORT: "-1"
+    mem_limit: 2g
+    cpus: 2
+    # Initial setup: no automatic restart (start Jenkins when you work on it).
+    restart: "no"
+    # Hardening that the non-root Jenkins process does not need to give up
+    # any functionality for.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/login"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 5
+
+volumes:
+  clientflow_jenkins_home:
+    # Fixed name (no project prefix) so backups and docs can refer to it.
+    name: clientflow_jenkins_home
