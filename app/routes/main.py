@@ -29,10 +29,10 @@ Activity date rules:
   Completed activities and activities with no due_date fall into
   neither list: there is nothing to compare for a null due_date, and
   a Complete activity is not something still to chase.
-- due_date is a plain Date column (no timezone component, same as
-  everywhere else it's used in the app), so date.today() is the
-  natural, dependency-free comparison -- no new convention
-  introduced.
+- due_date is a plain Date column (no timezone component), compared
+  against app.utils.local_today(): today's date in APP_TIMEZONE
+  (Asia/Karachi), so the result does not depend on the server's or
+  container's own time zone. The Activities list uses the same helper.
 
 Deal stage distribution (UI redesign addition):
 - deal_stage_counts is a plain {stage: count} dict, one real
@@ -43,7 +43,6 @@ Deal stage distribution (UI redesign addition):
   matches DEAL_STAGES so the template can iterate it directly.
 """
 
-from datetime import date
 from decimal import Decimal
 
 from flask import Blueprint, render_template
@@ -59,6 +58,7 @@ from app.models import (
     LEAD_STATUSES,
     Lead,
 )
+from app.utils import local_today
 
 main_bp = Blueprint("main", __name__)
 
@@ -75,7 +75,7 @@ def _sum_deal_values(stages):
 @main_bp.route("/")
 @login_required
 def index():
-    today = date.today()
+    today = local_today()
 
     total_contacts = Contact.query.count()
     total_leads = Lead.query.count()

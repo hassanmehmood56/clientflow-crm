@@ -19,6 +19,13 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models import Activity, Deal, Lead
+from app.utils import local_today
+
+
+def _local_today(app):
+    """The same Asia/Karachi "today" the dashboard route uses."""
+    with app.app_context():
+        return local_today()
 
 
 def _make_lead(app, **kwargs):
@@ -174,7 +181,7 @@ def _overdue_and_upcoming_sections(html):
 
 
 def test_dashboard_overdue_and_upcoming_activities_separated_correctly(logged_in_client, app):
-    today = date.today()
+    today = _local_today(app)
     _make_activity(app, title="Overdue One", status="Pending", due_date=today - timedelta(days=2))
     _make_activity(app, title="Overdue Two", status="Pending", due_date=today - timedelta(days=1))
     _make_activity(app, title="Upcoming Today", status="Pending", due_date=today)
@@ -209,7 +216,7 @@ def test_dashboard_activities_without_due_date_excluded_from_both_sections(logge
 
 
 def test_dashboard_completed_activities_excluded_from_both_sections(logged_in_client, app):
-    today = date.today()
+    today = _local_today(app)
     _make_activity(app, title="Completed Overdue", status="Complete", due_date=today - timedelta(days=1))
     _make_activity(app, title="Completed Upcoming", status="Complete", due_date=today + timedelta(days=1))
 

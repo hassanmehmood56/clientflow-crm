@@ -1,0 +1,66 @@
+# Keeps secrets, local data and development files out of the Docker
+# build context. The Dockerfile copies only requirements.txt, config.py,
+# wsgi.py, app/ and migrations/ -- this file is the second line of
+# defence, so nothing sensitive is even sent to the Docker daemon.
+
+# Version control and CI
+.git/
+.gitignore
+.gitattributes
+.github/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python caches and build artefacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Tests and coverage (not part of the production image)
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Secrets -- never in the image (supplied at runtime instead)
+.env
+.env.*
+
+# Local Flask instance folder and databases
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# Editor, assistant and OS metadata
+.vscode/
+.idea/
+.claude/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Project documentation and Docker build files (not needed at runtime)
+*.md
+Dockerfile
+.dockerignore
+docker-compose*.yml
+docker-compose*.yaml
+compose*.yml
+compose*.yaml

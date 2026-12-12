@@ -35,16 +35,14 @@ Database error handling:
   DataError is not relevant (unlike Deals.value).
 
 Overdue row highlighting (UI refinement correction):
-- list_activities() passes the server's date.today() to the template
-  as `today`, and the template decides per row (Pending, has a
+- list_activities() passes app.utils.local_today() (today's date in
+  APP_TIMEZONE, Asia/Karachi) to the template as `today`, and the template decides per row (Pending, has a
   due_date, due_date < today) whether to highlight it as overdue --
   the same local-date comparison app/routes/main.py already uses for
   the Dashboard's Overdue Activities list. This replaces an earlier
   client-side JS check that used the browser's UTC date and could
   disagree with the Dashboard for some viewers/hours.
 """
-
-from datetime import date
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import login_required
@@ -53,6 +51,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from app.extensions import db
 from app.forms import ActivityForm
 from app.models import Activity, Contact
+from app.utils import local_today
 
 activities_bp = Blueprint("activities", __name__, url_prefix="/activities")
 
@@ -96,7 +95,7 @@ def list_activities():
         activities=activities,
         status_filter=status_filter,
         type_filter=type_filter,
-        today=date.today(),
+        today=local_today(),
     )
 
 

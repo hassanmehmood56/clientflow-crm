@@ -6,7 +6,31 @@ the couple of one-line functions that both the login route and the
 `flask create-admin` CLI command need to behave identically.
 """
 
+from datetime import datetime, timezone
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+
+from flask import current_app
+
+
+def _utc_now():
+    """Current instant in UTC. Separate function so tests can pin it."""
+    return datetime.now(timezone.utc)
+
+
+def local_today():
+    """Today's date in the application's time zone (APP_TIMEZONE,
+    default Asia/Karachi).
+
+    Used for every due-date comparison (overdue / upcoming), so the
+    answer is the user's local calendar date no matter what time zone
+    the server or container runs in -- e.g. at 21:00 UTC it is already
+    tomorrow in Pakistan. Only this "what day is it" decision is
+    localised; due_date is a plain DATE and stored timestamps remain
+    UTC, so no stored value is converted.
+    """
+    tz = ZoneInfo(current_app.config["APP_TIMEZONE"])
+    return _utc_now().astimezone(tz).date()
 
 
 def normalize_email(email):

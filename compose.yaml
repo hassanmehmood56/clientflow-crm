@@ -1,0 +1,58 @@
+# ClientFlow CRM -- local two-container stack: Flask/Gunicorn + PostgreSQL.
+# See DOCKER_COMPOSE_GUIDE.md for the full workflow.
+#
+# Values come from the project's .env file (never committed). Required
+# values use ${VAR:?message}, so Compose refuses to start with a clear
+# error instead of falling back to a weak default.
+#
+# Migrations are NOT run on startup. Run them as an explicit step:
+#   docker compose up -d db
+#   docker compose run --rm web flask db upgrade
+#   docker compose up -d web
+
+name: clientflow-crm
+
+services:
+  web:
+    build: .
+    image: clientflow-crm:local
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
+      # Built from the same three values the db service uses, so the
+      # credentials always agree and the host is always the service
+      # name "db" (never localhost). Kept out of .env on purpose: a
+      # DATABASE_URL in .env would also be loaded by local `flask run`,
+      # which must keep using SQLite.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-clientflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-clientflow}
+      # Local testing is plain HTTP, so the Secure cookie flag must be
+      # off or the browser would drop the session cookie.
+      SESSION_COOKIE_SECURE: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    # Health check: inherited from the Dockerfile HEALTHCHECK (/health).
+
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clientflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-clientflow}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # No "ports:" -- PostgreSQL is reachable only by other containers on
+    # this project's network (as host "db"), not from the host machine.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -22,6 +22,14 @@ from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models import Activity, Contact
+from app.utils import local_today
+
+
+def _local_today(app):
+    """The same Asia/Karachi "today" the routes use, so date-boundary
+    tests are correct whatever time zone the test machine is in."""
+    with app.app_context():
+        return local_today()
 
 
 def _make_activity(app, **kwargs):
@@ -230,28 +238,28 @@ def test_filter_by_type(logged_in_client, app):
 
 
 def test_pending_activity_due_yesterday_is_marked_overdue(logged_in_client, app):
-    _make_activity(app, title="Overdue Activity", status="Pending", due_date=date.today() - timedelta(days=1))
+    _make_activity(app, title="Overdue Activity", status="Pending", due_date=_local_today(app) - timedelta(days=1))
 
     response = logged_in_client.get("/activities/")
     assert b"cf-row-overdue" in response.data
 
 
 def test_pending_activity_due_today_is_not_marked_overdue(logged_in_client, app):
-    _make_activity(app, title="Due Today Activity", status="Pending", due_date=date.today())
+    _make_activity(app, title="Due Today Activity", status="Pending", due_date=_local_today(app))
 
     response = logged_in_client.get("/activities/")
     assert b"cf-row-overdue" not in response.data
 
 
 def test_pending_activity_due_tomorrow_is_not_marked_overdue(logged_in_client, app):
-    _make_activity(app, title="Due Tomorrow Activity", status="Pending", due_date=date.today() + timedelta(days=1))
+    _make_activity(app, title="Due Tomorrow Activity", status="Pending", due_date=_local_today(app) + timedelta(days=1))
 
     response = logged_in_client.get("/activities/")
     assert b"cf-row-overdue" not in response.data
 
 
 def test_completed_activity_due_yesterday_is_not_marked_overdue(logged_in_client, app):
-    _make_activity(app, title="Completed Overdue Activity", status="Complete", due_date=date.today() - timedelta(days=1))
+    _make_activity(app, title="Completed Overdue Activity", status="Complete", due_date=_local_today(app) - timedelta(days=1))
 
     response = logged_in_client.get("/activities/")
     assert b"cf-row-overdue" not in response.data
