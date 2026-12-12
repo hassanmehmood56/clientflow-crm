@@ -1,0 +1,439 @@
+# ClientFlow CRM -- CI/CD pipeline (GitHub Actions).
+#
+#   test  -->  build (+ PostgreSQL smoke test)  -->  publish (Docker Hub)
+#
+# test     Install requirements.txt on Python 3.12, run the full pytest
+#          suite (JUnit report uploaded as an artifact) and check that the
+#          models and migrations agree (`flask db check`, temporary SQLite).
+# build    Build the image ONCE from the existing Dockerfile, smoke-test it
+#          with the existing compose.yaml against PostgreSQL 17, then save
+#          that exact image as a short-lived artifact.
+# publish  Load the saved image (no rebuild), verify it is the one that
+#          passed the smoke test, and push it to Docker Hub.
+#
+# Security model:
+# - Uses `pull_request`, never `pull_request_target`: pull requests,
+#   including ones from forks, run with a read-only token and no secrets.
+# - The workflow token is limited to `contents: read`.
+# - Only the `publish` job references Docker Hub credentials
+#   (secret DOCKERHUB_TOKEN, variable DOCKERHUB_USERNAME), and it runs only
+#   for a push to `main`, a push of a vX.Y.Z release tag, or a manual run
+#   on `main` -- and only in this repository, never in a fork.
+# - Scripts read GitHub context through environment variables, not by
+#   inlining ${{ }} expressions into shell code.
+#
+# See CI_CD_GUIDE.md for setup, troubleshooting and failure tests.
+
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      # Release tags such as v1.0.0 or v12.3.45 (to be created only by an
+      # authorized maintainer). This is a GitHub filter pattern, not a
+      # regex: `[0-9]` is one digit, `+` repeats the preceding character
+      # class one or more times, `.` is a literal dot (same form as GitHub's
+      # documented example `v[12].[0-9]+.[0-9]+`). Tags such as v1.0,
+      # v1.0.0-rc1 or release-1 do not start the workflow. The publish job
+      # re-validates the tag with a strict regex before pushing anything.
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  pull_request:
+    branches:
+      - main
+  # Manual "Run workflow" button. On `main` this runs the full pipeline
+  # INCLUDING publish (full SHA + latest); on any other branch publish is
+  # skipped.
+  workflow_dispatch:
+
+# Least privilege for the GITHUB_TOKEN in every job.
+permissions:
+  contents: read
+
+# One run per pull request / ref at a time. Superseded runs are cancelled
+# for pull requests and other branches, but never on `main` or release
+# tags, so a publish is not interrupted part-way.
+concurrency:
+  group: ci-cd-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE_NAME: hassancontainers/clientflow-crm
+  # Name compose.yaml gives the web image; the build job tags the image
+  # with it so the smoke test uses exactly that image (no Compose build).
+  LOCAL_IMAGE: clientflow-crm:local
+  PYTHON_VERSION: "3.12"
+
+defaults:
+  run:
+    # bash -e -o pipefail: any failing command (also inside a pipe) fails the step.
+    shell: bash
+
+jobs:
+  # ---------------------------------------------------------------------
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      REPORT_DIR: test-reports   # relative to the (throwaway) runner workspace
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip check
+          python --version
+
+      - name: Run pytest
+        id: pytest
+        run: |
+          mkdir -p "$REPORT_DIR"
+          python -m pytest -v -ra \
+            --junitxml="$REPORT_DIR/junit.xml" -o junit_family=xunit2 \
+            2>&1 | tee "$REPORT_DIR/pytest-output.txt"
+
+      - name: Write test summary
+        if: ${{ !cancelled() }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          report = pathlib.Path(os.environ["REPORT_DIR"]) / "junit.xml"
+          lines = ["## Test results", ""]
+          if report.exists():
+              root = ET.parse(report).getroot()
+              suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+              total = sum(int(s.get("tests", 0)) for s in suites)
+              failed = sum(int(s.get("failures", 0)) for s in suites)
+              errors = sum(int(s.get("errors", 0)) for s in suites)
+              skipped = sum(int(s.get("skipped", 0)) for s in suites)
+              passed = total - failed - errors - skipped
+              icon = "✅" if failed == errors == 0 else "❌"
+              lines += [
+                  "| Total | Passed | Failed | Errors | Skipped |",
+                  "|---|---|---|---|---|",
+                  f"| {total} | {passed} | {failed} | {errors} | {skipped} |",
+                  "", f"{icon} JUnit report: artifact **test-report**.",
+              ]
+          else:
+              lines.append("❌ No JUnit report was produced (pytest did not run to completion).")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report
+          path: ${{ env.REPORT_DIR }}
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Check migrations match the models (flask db check, temporary SQLite)
+        env:
+          FLASK_APP: wsgi
+        run: |
+          # Test-only key, generated for this run and masked in the log.
+          SECRET_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_KEY"
+          export SECRET_KEY
+          # Throwaway database outside the workspace -- never a developer database.
+          export DATABASE_URL="sqlite:///${RUNNER_TEMP}/ci-migration-check.db"
+          flask db upgrade
+          flask db check
+          rm -f "${RUNNER_TEMP}/ci-migration-check.db"
+          echo "✅ \`flask db upgrade\` + \`flask db check\`: migrations match the models (SQLite)." >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------
+  build:
+    name: Build and smoke test
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Isolated Compose project for the smoke test (overrides the
+      # `name:` in compose.yaml, so nothing collides with a real stack).
+      COMPOSE_PROJECT_NAME: clientflow-ci
+      IMAGE_ARTIFACT_DIR: image-artifact   # relative to the runner workspace
+    outputs:
+      image-id: ${{ steps.save.outputs.image-id }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image (once) from the existing Dockerfile
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          push: false
+          tags: ${{ env.LOCAL_IMAGE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Plain single-platform image so it can be loaded, saved and
+          # pushed unchanged by the publish job.
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Generate temporary smoke-test credentials
+        run: |
+          # Random one-run values, masked in the log, never stored in the repo.
+          secret_key="$(openssl rand -hex 32)"
+          db_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret_key"
+          echo "::add-mask::$db_password"
+          {
+            echo "SECRET_KEY=$secret_key"
+            echo "POSTGRES_PASSWORD=$db_password"
+            echo "POSTGRES_USER=ci_user"
+            echo "POSTGRES_DB=ci_crm"
+          } >> "$GITHUB_ENV"
+
+      - name: Start PostgreSQL 17 and wait until healthy
+        run: |
+          docker compose config --quiet
+          docker compose up --detach --wait --wait-timeout 120 db
+          docker compose ps db
+
+      - name: Run database migrations (explicit step)
+        run: docker compose run --rm --no-deps web flask db upgrade
+
+      - name: Check migrations against PostgreSQL (flask db check)
+        run: docker compose run --rm --no-deps web flask db check
+
+      - name: Start the web container and wait for its health check
+        run: |
+          docker compose up --detach --no-build --wait --wait-timeout 180 web
+          docker compose ps
+
+      - name: Smoke-test the running container
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          code=$(curl -sS --retry 10 --retry-connrefused --retry-delay 2 \
+                      -o health.json -w '%{http_code}' http://127.0.0.1:8000/health)
+          echo "/health -> HTTP $code: $(cat health.json)"
+          [ "$code" = "200" ] || fail "/health returned HTTP $code"
+          grep -q '"status":"ok"' health.json || fail "/health did not report status ok"
+
+          code=$(curl -sS -o login.html -w '%{http_code}' http://127.0.0.1:8000/login)
+          echo "/login -> HTTP $code"
+          [ "$code" = "200" ] || fail "/login returned HTTP $code"
+          grep -qi '<form' login.html || fail "/login did not render a form"
+
+          code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/static/css/style.css)
+          echo "/static/css/style.css -> HTTP $code"
+          [ "$code" = "200" ] || fail "static CSS returned HTTP $code"
+
+          uid=$(docker compose exec -T web id -u)
+          user=$(docker compose exec -T web id -un)
+          echo "web container user: $user (uid $uid)"
+          [ "$uid" != "0" ] || fail "web container runs as root"
+          [ "$user" = "clientflow" ] || fail "unexpected container user '$user'"
+
+          # `docker port` lists only host-published ports (empty = none).
+          # (`docker compose port` is not used: it prints ":0" and succeeds
+          # even when nothing is published.)
+          db_ports=$(docker port "$(docker compose ps -q db)")
+          if [ -n "$db_ports" ]; then
+            fail "PostgreSQL port is published to the host: $db_ports"
+          fi
+          echo "PostgreSQL has no published host port (internal network only)."
+
+          rm -f health.json login.html
+          {
+            echo "## Smoke test (PostgreSQL 17, compose.yaml)"
+            echo ""
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| Migrations (\`flask db upgrade\`) | ✅ |"
+            echo "| \`flask db check\` on PostgreSQL | ✅ no drift |"
+            echo "| Container health check | ✅ healthy |"
+            echo "| \`/health\` | ✅ HTTP 200 |"
+            echo "| \`/login\` and static CSS | ✅ HTTP 200 |"
+            echo "| Runs as non-root | ✅ \`$user\` (uid $uid) |"
+            echo "| PostgreSQL host port | ✅ none published |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show diagnostics on failure
+        if: ${{ failure() }}
+        run: |
+          docker compose ps --all || true
+          docker compose logs --no-color --timestamps --tail 200 || true
+          docker inspect --format '{{json .State.Health}}' "$(docker compose ps -q web 2>/dev/null)" 2>/dev/null || true
+
+      - name: Clean up the smoke-test environment
+        if: ${{ always() }}
+        run: docker compose down --volumes --remove-orphans || true
+
+      - name: Save the tested image as an artifact
+        id: save
+        run: |
+          mkdir -p "$IMAGE_ARTIFACT_DIR"
+          image_id=$(docker image inspect --format '{{.Id}}' "$LOCAL_IMAGE")
+          echo "$image_id" > "$IMAGE_ARTIFACT_DIR/image-id.txt"
+          docker save "$LOCAL_IMAGE" | gzip -1 > "$IMAGE_ARTIFACT_DIR/clientflow-crm-image.tar.gz"
+          ls -lh "$IMAGE_ARTIFACT_DIR"
+          echo "image-id=$image_id" >> "$GITHUB_OUTPUT"
+          echo "Tested image ID: \`$image_id\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload image artifact (1 day)
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image
+          path: ${{ env.IMAGE_ARTIFACT_DIR }}
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------
+  publish:
+    name: Publish to Docker Hub
+    needs: build
+    # Publish guard: never for pull requests or forks. Allowed only for
+    #  - a push to main,
+    #  - a push of a release tag (vX.Y.Z), or
+    #  - a manual run on main,
+    # and only in the original repository.
+    if: >-
+      github.repository == 'hassanmehmood56/clientflow-crm' &&
+      (
+        (github.event_name == 'push' &&
+          (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Serialise publishes so two runs never push `latest` at the same time.
+    concurrency:
+      group: dockerhub-publish
+      cancel-in-progress: false
+    env:
+      IMAGE_ARTIFACT_DIR: image-artifact   # relative to the runner workspace
+      EXPECTED_IMAGE_ID: ${{ needs.build.outputs.image-id }}
+    steps:
+      - name: Download the tested image artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: docker-image
+          path: ${{ env.IMAGE_ARTIFACT_DIR }}
+
+      - name: Load the image and verify it is the tested one
+        run: |
+          gunzip -c "$IMAGE_ARTIFACT_DIR/clientflow-crm-image.tar.gz" | docker load
+          loaded_id=$(docker image inspect --format '{{.Id}}' "$LOCAL_IMAGE")
+          saved_id=$(cat "$IMAGE_ARTIFACT_DIR/image-id.txt")
+          echo "loaded: $loaded_id"
+          echo "saved:  $saved_id"
+          echo "build:  $EXPECTED_IMAGE_ID"
+          if [ "$loaded_id" != "$saved_id" ] || [ "$loaded_id" != "$EXPECTED_IMAGE_ID" ]; then
+            echo "::error::Loaded image does not match the image that passed the build job"
+            exit 1
+          fi
+          revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$LOCAL_IMAGE")
+          if [ "$revision" != "$GITHUB_SHA" ]; then
+            echo "::error::Image revision label ($revision) does not match this commit"
+            exit 1
+          fi
+
+      - name: Compute image tags
+        id: tags
+        run: |
+          if ! [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::GITHUB_SHA is not a full 40-character commit SHA"
+            exit 1
+          fi
+          tags="${IMAGE_NAME}:${GITHUB_SHA}"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            tags="$tags ${IMAGE_NAME}:latest"
+          elif [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tags="$tags ${IMAGE_NAME}:${GITHUB_REF_NAME}"   # version tag; latest is not moved
+          else
+            echo "::error::Refusing to publish from unexpected ref $GITHUB_REF"
+            exit 1
+          fi
+          echo "Tags to publish: $tags"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Check Docker Hub credentials are configured
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          TOKEN_CONFIGURED: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ "$TOKEN_CONFIGURED" != "true" ]; then
+            echo "::error::Docker Hub credentials are not configured. Add the repository variable DOCKERHUB_USERNAME and the repository secret DOCKERHUB_TOKEN (see CI_CD_GUIDE.md)."
+            exit 1
+          fi
+          if [ "${IMAGE_NAME%%/*}" != "$DOCKERHUB_USERNAME" ]; then
+            echo "::error::DOCKERHUB_USERNAME does not match the image namespace ${IMAGE_NAME%%/*}"
+            exit 1
+          fi
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Tag and push the tested image
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            docker tag "$LOCAL_IMAGE" "$tag"
+            docker push "$tag"
+          done
+
+      - name: Verify published digest and write summary
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          digest=""
+          for tag in $TAGS; do
+            # Ask the registry (not the local cache) which digest the tag points to.
+            d=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
+            echo "$tag -> $d"
+            if ! [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not read a digest for $tag from Docker Hub"
+              exit 1
+            fi
+            if [ -n "$digest" ] && [ "$d" != "$digest" ]; then
+              echo "::error::Published tags point to different digests"
+              exit 1
+            fi
+            digest="$d"
+          done
+          {
+            echo "## Published to Docker Hub"
+            echo ""
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Image | \`$IMAGE_NAME\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Tags | $(for t in $TAGS; do printf '`%s` ' "${t##*:}"; done) |"
+            echo "| Digest | \`$digest\` |"
+            echo "| Tested image ID | \`$EXPECTED_IMAGE_ID\` |"
+            echo "| Repository | https://hub.docker.com/r/$IMAGE_NAME/tags |"
+          } >> "$GITHUB_STEP_SUMMARY"
