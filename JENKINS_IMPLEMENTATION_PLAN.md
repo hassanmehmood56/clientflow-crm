@@ -1,6 +1,6 @@
 # Jenkins Implementation Plan: ClientFlow CRM
 
-**Status:** APPROVED. On branch `ci/jenkins` (uncommitted): J0–J3 done; J4 partly done (credential stored, authentication check **failed**, to be fixed before J6); J5 files written and validated locally (2026-12-13), Jenkins job not yet created. Per-phase results are recorded in §12; J5 details and refinements R1–R12 are in `JENKINS_J5_PLAN.md`.
+**Status:** APPROVED. Branch `ci/jenkins`: J0–J5 done (J5 committed as `acd1dd5`, Jenkins build #1 passed with 171 tests). J6 (credential fix, credential-test job removed, backup #2b) done 2026-12-13. **J7 (Docker Hub publishing) implemented and validated locally, not yet committed or run.** Per-phase results are recorded in §12; J5 details and refinements R1–R12 are in `JENKINS_J5_PLAN.md`; the J7 design is in §12 J7.
 **Date:** 2026-12-12
 **Scope:** University semester project (Cloud Computing / DevOps), Jenkins milestone.
 
@@ -251,19 +251,19 @@ GitHub webhooks need a **public URL**. Jenkins here is deliberately reachable on
 
 | Jenkins credential ID | Type | Contents | When |
 |---|---|---|---|
-| `dockerhub-jenkins` | Username with password | Username `hassancontainers` + a **new, dedicated Docker Hub PAT** `jenkins-clientflow` (Read & Write). **Not** the GitHub Actions token | J4 |
+| `dockerhub-jenkins` | Username with password | Username `hassancontainers`; password = a dedicated Docker Hub personal access token (Read & Write), **stored only in Jenkins Credentials** (encrypted in `jenkins_home`). The token's value is never documented; it is **not** the GitHub Actions token | J4 (replaced in J6) |
 | ~~`github-status-token`~~ | — | **Not created**: commit status skipped (Q6) | — |
 | `azure-sp-clientflow` | Azure Service Principal (Azure Credentials plugin) or 3× Secret text (client ID, secret, tenant) + subscription ID | Service principal limited to the ClientFlow resource group / web app | Azure phase only |
 
-**Handling in the pipeline:**
-- Use `withCredentials([usernamePassword(credentialsId: 'dockerhub-jenkins', ...)])`.
-- Inside it:
-  1. Create a temporary `DOCKER_CONFIG` folder inside the workspace.
-  2. `echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin`.
-  3. Push.
-  4. `docker logout`.
-  5. Delete the temporary folder in `post { always }`.
-- That way the token is never stored in `~/.docker/config.json` in the Jenkins volume. Jenkins masks the bound values in logs.
+**Handling in the pipeline (as implemented in J7, `publishImage()` in the `Jenkinsfile`):**
+- `DOCKER_CONFIG` is set (with `withEnv`) to a per-build folder `<workspace>@tmp/docker-config-<BUILD_TAG>`, outside the checkout. It is created with `mkdir -m 700` (no `-p`), so it is always new; Preflight fails the build if a stale one exists.
+- `withCredentials([usernamePassword(credentialsId: 'dockerhub-jenkins', usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')])` wraps **only** the login step:
+  1. `set +x` (the shell steps never trace anyway: they start with a `#!/bin/bash` shebang);
+  2. `DH_USER` must equal the repository namespace `hassancontainers`;
+  3. `printf '%s' "$DH_TOKEN" | docker login --username "$DH_USER" --password-stdin` (`printf` is a shell built-in, so the token never appears in a process list); the login output is shown only on failure, without the "stored unencrypted" warning.
+- Existence check, pushes and digest checks run **after** `withCredentials` has ended, so the token is no longer in the environment; the login is carried only by the temporary `config.json`.
+- Success or failure: `docker logout` and `rm -rf` of the temporary folder (path checked with a `case` pattern), then a check that it is gone. `post { cleanup }` removes it again and checks that no `config.json` is left in `<workspace>@tmp`.
+- That way the token is never stored in `~/.docker/config.json` in the Jenkins volume, in the repository or in an image layer. Jenkins masks the bound values in logs.
 - A pasted value can carry a trailing line break, as the GitHub variable did. Paste carefully. The pipeline also checks the username format before logging in.
 
 **Rotation and revocation:** delete the token in Docker Hub or GitHub, then update the credential in Jenkins. A separate token per system (Actions vs Jenkins) means revoking one doesn't break the other.
@@ -276,8 +276,11 @@ Declarative pipeline, stored in Git, mirroring the GitHub Actions stages so the 
 
 ```
 Checkout ─► Preflight ─► Test ─► Build image ─► Smoke test ─► Publish ─► (Deploy: future)
-                                                              main only     manual approval
-post { always: junit, compose down -v, remove CI image, delete DOCKER_CONFIG, cleanWs }
+                                                              main + ci/jenkins  manual approval
+                                                              (J7, temporary)
+post { always: junit + archive reports | success: build description |
+       cleanup (runs LAST): ciCleanup() -- guarded removal + verification + cleanWs }
+Publish also logs out and deletes its temporary DOCKER_CONFIG itself, on success and failure.
 ```
 
 **Pipeline-wide options:**
@@ -290,18 +293,18 @@ post { always: junit, compose down -v, remove CI image, delete DOCKER_CONFIG, cl
   - `CI_IMAGE = "clientflow-crm:jenkins-${BUILD_NUMBER}"`;
   - `COMPOSE_PROJECT_NAME = "clientflow-ci-jenkins-${BUILD_NUMBER}"` (R2; not `clientflow-jenkins-…`, which is Jenkins' own project prefix);
   - `TEST_CONTAINER = "clientflow-ci-jenkins-${BUILD_NUMBER}-test"`, `PY_IMAGE = 'python:3.12-slim-trixie'`.
-- **As implemented in J5 (`Jenkinsfile`):** see `JENKINS_J5_PLAN.md` R1–R12. Key differences from the table below: the Test stage uses a mount-free container (R1); diagnostics are collected in the Smoke stage's own `post`, and all removal happens in pipeline-level `post { cleanup }` (R8); Publish is not present until J6.
+- **As implemented in J5 (`Jenkinsfile`):** see `JENKINS_J5_PLAN.md` R1–R12. Key differences from the table below: the Test stage uses a mount-free container (R1); diagnostics are collected in the Smoke stage's own `post`, and all removal happens in pipeline-level `post { cleanup }` (R8); Publish was added in J7 (§12 J7).
 
 | Stage | What it does | Pass condition |
 |---|---|---|
 | **Checkout** | `checkout scm`; record `GIT_COMMIT` and the short 7-character SHA | Commit SHA is 40 hex characters |
 | **Preflight** | `docker version`, `docker compose version`; confirm the Docker Hub tag rules (§9); show disk free | Docker reachable |
 | **Test** | ~~Runs in `agent { docker { … } }` with `--volumes-from`~~ **Replaced (R1):** a throwaway `python:3.12-slim-trixie` container with **no mounts**, uid 1000, 1 GB / 1 CPU; source copied in with `git archive | docker cp`, report copied out. Steps: create a venv in `/tmp`; `pip install -r requirements.txt`; `pytest -v --junitxml=reports/junit.xml`; `flask db upgrade` + `flask db check` on a temporary SQLite file with a generated `SECRET_KEY` | All tests pass, no migration drift. The JUnit report is published even on failure |
-| **Build image** | `docker build -t $CI_IMAGE --label org.opencontainers.image.revision=$GIT_COMMIT --label org.clientflow.ci=jenkins .` | Image builds. Its ID is recorded |
+| **Build image** | `docker build --provenance=false --sbom=false -t $CI_IMAGE --label org.opencontainers.image.revision=$GIT_COMMIT --label org.clientflow.ci=jenkins …` (J7: no attestations, same as GitHub Actions) | Image builds. Its ID is recorded |
 | **Smoke test** | `docker compose -f compose.yaml -f compose.jenkins.yaml`, with temporary random credentials. Sequence: db up `--wait` → `run --rm web flask db upgrade` → `flask db check` → web up `--no-build --wait` → checks **inside** the web container with Python `urllib`: `/health` returns 200 with `"status":"ok"`, `/login` returns 200 → `id -u` ≠ 0 → db has no published port | Same checks as GitHub Actions |
-| **Publish** | `when { branch 'main' }` (plus `expression` on the repository URL). Tag the **same image ID** (no rebuild), push the Jenkins tags (§9), read the digest back with `docker buildx imagetools inspect`, check that all tags share it, record image/commit/tags/digest in the build description | Push succeeds, digests match |
+| **Publish** | **As implemented in J7:** `when { expression { GIT_BRANCH is origin/main or origin/ci/jenkins } }` (`when { branch }` does not work in a plain Pipeline job). Tag the **same tested image** twice (no rebuild), refuse if the per-build tag already exists on Docker Hub, push both Jenkins tags (§9), verify the manifest digests (§12 J7), record image/commit/tags/digest in the build description and `reports/publish.txt` | Push succeeds, digests match |
 | **Deploy** | **Not in this milestone.** Added in the Azure phase (§10), behind `input` approval | — |
-| `post` | `always`: `junit`, `docker compose down -v --remove-orphans`, `docker image rm $CI_IMAGE` plus its pushed tags, delete `DOCKER_CONFIG`, `cleanWs()`. `failure`: `docker compose ps -a` and `logs --tail 200` | Nothing left behind (§11) |
+| `post` | **As implemented:** `always`: `junit` + `archiveArtifacts reports/**` (no removal). `success`: build description. `cleanup` (Jenkins runs it after every other `post` block, whatever the result): `ciCleanup()` — guarded `compose down -v` of this build's project, exact test container, local publish tags (only if they still point to this build's image), `clientflow-crm:jenkins-<n>`, smoke env file and temporary `DOCKER_CONFIG`, then leftover/baseline verification and `cleanWs()`. Smoke-failure diagnostics (`compose ps -a`, `logs --tail 200`) come from the Smoke stage's own `post { unsuccessful }`, before anything is removed. Three cleanup layers are described in §11.3 | Nothing left behind (§11) |
 
 ### Why a Compose override (`compose.jenkins.yaml`)
 
@@ -379,11 +382,36 @@ Health checks run inside the container, because `127.0.0.1` inside Jenkins isn't
 | What | How | Never |
 |---|---|---|
 | Smoke stacks | `docker compose -p clientflow-ci-jenkins-<n> down -v --remove-orphans` in `post { cleanup }`, through the guarded helper (R10, R11) | Touch other Compose projects |
-| CI images | `docker image rm` of the build's own tags; periodically `docker image prune -f --filter label=org.clientflow.ci=jenkins` | `docker system prune`, `docker image prune -a` without the label filter |
+| CI images | `docker image rm` of the build's own tags: first the local publish tags `hassancontainers/clientflow-crm:jenkins-<n>-<sha7>` and `:jenkins-latest` (only if they still point to this build's image), then `clientflow-crm:jenkins-<n>`. Verified: the build's image ID is gone and every pre-existing local `hassancontainers/clientflow-crm` tag is unchanged. Optional, manual only: `docker image prune -f --filter label=org.clientflow.ci=jenkins` | `docker system prune`, `docker image prune -a` without the label filter, `image rm -f`, removal by ID |
 | Workspaces | `cleanWs()` after each build | — |
 | Build history | Keep 15 builds, artifacts for 5 | — |
 | Build cache | Optional manual `docker builder prune --filter until=168h`, shown to you first | Automatic cache wipes |
 | Docker Hub `jenkins-*` tags | Optional manual cleanup in the Docker Hub UI at semester end | Deleting GitHub Actions tags |
+
+**Three cleanup layers (J7):**
+
+| Layer | When it runs | What it removes |
+|---|---|---|
+| 1. Publish-stage logout (`publishImage()`, logout step) | At the end of Publish, on success **and** on any failure, abort or timeout caught by the stage | `docker logout`, then `rm -rf` of this build's temporary `DOCKER_CONFIG` (after a path-pattern check), then a check that it is gone |
+| 2. Pipeline `post { cleanup }` (`ciCleanup()`) | After every build, whatever the result (normal Jenkins control flow, including a single Abort or a timeout) | Smoke stack, test container, local publish tags, CI image, smoke env file, temporary `DOCKER_CONFIG` again; verifies no `config.json` remains in `<workspace>@tmp`; `cleanWs()` |
+| 3. Manual hard-kill recovery (§11.4) | Only when Groovy code could not run at all | The one stale temporary `DOCKER_CONFIG` folder of the affected build, after inspection |
+
+### 11.4 Hard-kill recovery (temporary Docker configuration)
+
+Layers 1 and 2 are Groovy code. They **cannot run** if the build is hard-killed: Abort followed by "Terminate"/"Kill", the Jenkins container or Docker Desktop stopping mid-build, or the PC losing power during Publish. Then:
+
+- A temporary Docker client folder may remain at `/var/jenkins_home/workspace/ClientFlow-CRM-Jenkins@tmp/docker-config-jenkins-ClientFlow-CRM-Jenkins-<n>` inside the Jenkins volume. If the kill happened after login, its `config.json` holds the Docker Hub login (base64-encoded token).
+- The next build's Preflight **fails** with "Stale temporary DOCKER_CONFIG found". That is intentional.
+
+**Procedure (manual, with your approval at each step):**
+1. **Do not start another publishing build** until the leftover has been inspected.
+2. List the temporary area **read-only** and identify the exact folder: `docker exec clientflow-jenkins ls -la /var/jenkins_home/workspace/ClientFlow-CRM-Jenkins@tmp/`.
+3. Confirm the folder belongs to the affected build: its name must be exactly `docker-config-jenkins-ClientFlow-CRM-Jenkins-<n>`, where `<n>` is the killed build's number (check the build page and the folder's timestamp). **Never print the contents of `config.json`.**
+4. Remove **only that exact folder**, by its full literal path (no wildcards, no variables): `docker exec clientflow-jenkins rm -r /var/jenkins_home/workspace/ClientFlow-CRM-Jenkins@tmp/docker-config-jenkins-ClientFlow-CRM-Jenkins-<n>`. Then list the temporary area again to confirm it is gone.
+5. If there is any reason to believe the token may have been exposed (the folder was copied, backed up, read, or left for a long time), **rotate the PAT**: create a new token in Docker Hub, update the password of `dockerhub-jenkins` in Jenkins, then revoke the old token in Docker Hub. The GitHub Actions token is separate and unaffected.
+6. Check Docker Hub read-only for a partial publication (J7 failure table) before the next build.
+
+**Never:** delete or recreate the `clientflow_jenkins_home` volume, delete the whole workspace or `@tmp` area, remove other jobs' or builds' data, or use wildcards for this removal. Backups are made with Jenkins stopped and exclude `workspace/`, so this folder is never in a backup.
 
 ---
 
@@ -442,7 +470,7 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
 
 ### J4: Credentials
 
-- You create a Docker Hub PAT `jenkins-clientflow` (Read & Write) and add the credential `dockerhub-jenkins` in the Jenkins page.
+- You create a dedicated Docker Hub PAT (Read & Write) and add it as the credential `dockerhub-jenkins` (username `hassancontainers`) in the Jenkins page.
 - **Accept when:**
   - the credential is listed by **ID only**;
   - a temporary test job that only runs `docker login` + `docker logout` with a temporary `DOCKER_CONFIG` succeeds;
@@ -450,7 +478,7 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
   - no `config.json` with auth is left in `jenkins_home`;
   - the test job is deleted;
   - backup #2 is made.
-- **Result (2026-12-13):** ⚠️ Partly done. Credential `dockerhub-jenkins` stored (username `hassancontainers`, secret encrypted). Temporary login check: **FAIL** (`unauthorized: incorrect username or password`); cleanup worked (temporary `DOCKER_CONFIG` removed, no `config.json`, no push or pull); test job deleted. Backup #2: `jenkins-home-20261213-0051.tar.gz`. **Open:** you re-enter a valid token, the check is re-run, backup #2b is made — required before J6.
+- **Result (2026-12-13):** ⚠️ Partly done. Credential `dockerhub-jenkins` stored (username `hassancontainers`, secret encrypted). Temporary login check: **FAIL** (`unauthorized: incorrect username or password`); cleanup worked (temporary `DOCKER_CONFIG` removed, no `config.json`, no push or pull); test job deleted. Backup #2: `jenkins-home-20261213-0051.tar.gz`. **Closed in J6 (below).**
 
 ### J5: Pipeline job, CI stages only (no publish)
 
@@ -463,30 +491,108 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
   - after the build there are no `clientflow-ci-jenkins-*` containers, volumes or networks and no `clientflow-crm:jenkins-*` images;
   - `clientflow-crm:local` is unchanged;
   - GitHub Actions is unaffected.
-- **Status (2026-12-13):** J5-1/J5-2 done: `Jenkinsfile` and `compose.jenkins.yaml` written and validated locally (Compose config, Test-stage dry run in a mount-free container, declarative syntax check by Jenkins' own parser). Waiting for review, then commit/push of `ci/jenkins` and job creation (J5-4/J5-5).
+- **Result (2026-12-13):** ✅ Done. Committed as `acd1dd5` on `ci/jenkins` and pushed. Job `ClientFlow-CRM-Jenkins` (Pipeline from SCM, branch `*/ci/jenkins`, lightweight checkout, no triggers). Build #1: SUCCESS in 270 s, 171 tests passed, smoke checks passed, cleanup verified (no leftovers, `clientflow-crm:local` and all pre-existing volumes unchanged).
 
-### J6: Publish stage
+### J6: Credential fix and publishing prerequisites
 
-- Enable Publish for `main` only. Review, then merge `ci/jenkins` to `main` through a pull request (GitHub Actions runs on it as usual).
+- **Result (2026-12-13):** ✅ Done.
+  - You replaced the token in `dockerhub-jenkins` with a new Docker Hub PAT; your temporary job `DockerHub-Credential-Test` logged in successfully (temporary `DOCKER_CONFIG`, `--password-stdin`, logout) and was then **deleted**.
+  - Backup #2b (contains the new, working credential): `D:\CRM\backups\jenkins-home-20261213-2223.tar.gz`, 121,002,633 bytes, SHA-256 `13b0ea3a0be781215cdb581a5c8fde9c3666ee72970626b4312a7d7efe29c6af`, 1,702 files; access limited to your Windows user, SYSTEM and Administrators. Backups #1 and #2 unchanged.
+  - Build audit: Jenkins' Buildx v0.39.1 (BuildKit v0.34.2) supports `--provenance=false --sbom=false`; GitHub Actions already uses `provenance: false`, `sbom: false`; J5's build #1 had produced a manifest list with a provenance attestation.
+
+### J7: Publish stage (originally planned as J6)
+
+**Approved decisions (2026-12-13):**
+
+| Decision | Value |
+|---|---|
+| Publishing branches | `origin/main` **and** `origin/ci/jenkins`, **temporarily**. Reduce to `origin/main` only when `ci/jenkins` is merged |
+| Repository | `hassancontainers/clientflow-crm` (constant in the Jenkinsfile) |
+| Credential | `dockerhub-jenkins`, username `hassancontainers` |
+| Tags | `jenkins-<BUILD_NUMBER>-<sha7>` (never moves, never overwritten) and `jenkins-latest` (moves) |
+| Build settings | `--provenance=false --sbom=false` in the Build stage only; `.github/workflows/ci-cd.yml` unchanged |
+| Azure | Not in J7 |
+
+**Stage order:** Checkout → Preflight → Test → Build image → Smoke test → **Publish** → `post` (always: JUnit + artifacts; success: description; cleanup: guarded removal and verification).
+
+**Branch policy:**
+- `when { expression { publishBranchAllowed() } }`: `GIT_BRANCH` must be exactly `origin/main` or `origin/ci/jenkins`. Any other branch: Publish is **skipped** with a log line saying why; the build can still be SUCCESS.
+- Checkout logs whether publishing is enabled for the branch.
+
+**Publishing is impossible after a failure:** declarative skips every later stage once a stage fails, so Publish never runs unless Test, Build and Smoke passed. `publishImage()` re-checks the branch and `currentBuild.currentResult == 'SUCCESS'` before any credential is used.
+
+**Publish steps (`publishImage()`):**
+1. Guards: name guard (R3), publish-name guard (§9), tested image ID known (`sha256:` + 64 hex).
+2. Local tags: `$CI_IMAGE` must still have the tested ID and the labels `revision = <commit>`, `org.clientflow.jenkins.build = <n>`. Refuse if either local publish tag already exists (Jenkins never moves a tag it did not create; Preflight checks this too, so the build fails early). `docker tag` twice, then both tags must resolve to the tested image ID. **No rebuild.**
+3. Login (credential handling: §7).
+4. Per-build tag must **not exist** on Docker Hub (`docker buildx imagetools inspect`): if it exists → fail, nothing pushed; if the answer is not a clear "not found" (network, rate limit) → fail closed, nothing pushed. Uniqueness matters because build numbers restart if the job is ever recreated.
+5. Record the digest of GitHub Actions' `latest` tag. **Mandatory:** if it cannot be read or is not a valid `sha256:` digest, Publish fails before the first push (nothing pushed).
+6. Push `jenkins-<n>-<sha7>` and verify it; only then push `jenkins-latest` and verify it.
+7. Write `reports/publish.txt` (repository, tags, manifest digest, media type, commit, branch, build, local image ID, what the digest was verified against, GitHub Actions `latest` status); it is archived with the build. The build description shows the tags and the digest.
+8. Success or failure: logout and removal of the temporary `DOCKER_CONFIG`.
+
+**Digest verification (manifest digests only; the local image ID is never assumed to equal a registry digest):**
+- Read back from Docker Hub with `docker buildx imagetools inspect --format '{{.Manifest.Digest}}'`; must match `^sha256:[0-9a-f]{64}$`.
+- The per-build tag's manifest must be a **single image manifest** (`application/vnd.oci.image.manifest.v1+json` or `application/vnd.docker.distribution.manifest.v2+json`), proving provenance/SBOM are off, and its `org.opencontainers.image.revision` label must equal the commit.
+- Compared with the pushing side: the digest that `docker push` reported and/or the local image's `RepoDigests` entry. At least one must be available, and every available one must match; otherwise the build fails.
+- `jenkins-latest` must serve the same manifest digest as the per-build tag; the per-build tag is re-read and must be unchanged.
+- GitHub Actions' `latest` must have the same digest before and after: it is always read before the first push and again after both Jenkins tags are published. A successful publishing build therefore always proves `latest` was unchanged; there is no "not checked" path.
+- Whether the local image ID equals the digest is only printed for information.
+
+**Failure behaviour:**
+
+| Failure | Result |
+|---|---|
+| Test, Build or Smoke fails | Publish skipped; nothing pushed; J5 cleanup unchanged |
+| Branch not allowed | Publish skipped |
+| Guard, label or local-tag check fails | Fails before login; nothing pushed |
+| Username mismatch or login fails | Fails before any push; temporary config removed |
+| Per-build tag already on Docker Hub, or existence unknown | Fails; nothing pushed |
+| GitHub Actions `latest` cannot be read, or its digest is invalid, before publishing | Fails; nothing pushed |
+| `latest` cannot be re-read, or its digest changed, after publishing | Fails after both Jenkins tags were pushed (they stay; see rollback); investigate who changed `latest` |
+| Per-build push or its verification fails | `jenkins-latest` not moved; FAILURE with the reason |
+| `jenkins-latest` push or verification fails | Per-build tag exists (harmless); `jenkins-latest` may still point to the previous build; FAILURE |
+| Single Abort or timeout (stage limit 15 min, build limit 30 min) | The interruption is caught in `publishImage()`: logout and temporary-config removal run (layer 1), the build ends ABORTED/FAILURE, and `post { cleanup }` runs as well (layer 2). Whatever was already pushed stays (see rollback) |
+| Hard kill (Terminate/Kill, Jenkins or Docker stopped) | No Groovy cleanup runs; the temporary config may remain; the next build's Preflight fails until the manual recovery in §11.4 is done |
+
+**Cleanup additions (`ciCleanup()`):** step 3a removes the local publish tags (exact names, only if they still point to this build's image; never `-f`, never by ID) before step 3 removes `clientflow-crm:jenkins-<n>`; verification checks that the build's image ID is gone, that every local `hassancontainers/clientflow-crm` tag that existed before the build (Preflight baseline, e.g. `:latest`) still points to the same image, and that no `config.json` is left in `<workspace>@tmp`.
+
+**Rollback:**
+- Pipeline: `git revert` the J7 commit on `ci/jenkins` → builds return to J5 behaviour.
+- Bad image under `jenkins-latest`: re-point it on the registry to a known-good per-build tag, manually and only with approval: `docker buildx imagetools create -t hassancontainers/clientflow-crm:jenkins-latest hassancontainers/clientflow-crm:jenkins-<good>`.
+- Bad per-build tag: leave it (it only identifies that build) or delete it in the Docker Hub UI. GitHub Actions tags are never touched.
+- Credential compromise: revoke the PAT in Docker Hub, update `dockerhub-jenkins`; the GitHub Actions token is separate.
+- Jenkins state: restore backup #2b.
+
 - **Accept when:**
-  - Jenkins builds `main` and pushes `jenkins-<n>-<sha7>` and `jenkins-latest`;
-  - the digests match;
-  - Docker Hub's `latest`, `<sha>` and `v*` tags are **unchanged**, comparing digests before and after;
-  - a build on a non-`main` branch skips Publish.
+  - a build of `ci/jenkins` passes all six stages (171 tests, smoke);
+  - Docker Hub has `jenkins-<n>-<sha7>` and `jenkins-latest` with **identical manifest digests** and a single image manifest whose revision label is the commit;
+  - **Read-only before/after evidence (manual, no login):** immediately before and after the publishing build, record with `docker buildx imagetools inspect <ref> --format '{{.Manifest.Digest}}'` (or the Docker Hub tags page):
+    - `hassancontainers/clientflow-crm:latest`;
+    - every full 40-character commit-SHA tag pushed by GitHub Actions (currently `93a36c0152fa32b4130d5f096e88caf93ba71456`), plus the older manual tag `193d2099a83eb2a6b9eba44f7b6484aeb9b72561`;
+    - every `v*` tag, if any exists (none exist on 2026-12-13);
+    - and the full tag list.
+    All of these digests must be identical before and after; the only tags that may be new or changed are `jenkins-<n>-<sha7>` and `jenkins-latest`;
+  - note: the pipeline itself automatically checks **only** `latest` (before/after digest comparison in Publish). The SHA and `v*` tags are protected by the tag guard (Jenkins never pushes them) and are verified by the manual evidence above, not by the pipeline;
+  - the console shows no token and no "stored unencrypted" warning;
+  - after the build: no temporary `DOCKER_CONFIG`, no `config.json` in `jenkins_home`, no local `jenkins-*` tags, no CI image, containers, volumes or networks; `clientflow-crm:local` and the local `latest`/SHA tags unchanged;
+  - a second build moves `jenkins-latest` and keeps the first per-build tag;
+  - a build on a branch that may not publish skips Publish.
+- **Status (2026-12-13):** implemented and validated locally; not committed, not run in Jenkins, nothing published.
 
-### J7: Triggers (and optional extras)
+### J8: Triggers (and optional extras)
 
 - Enable Poll SCM `H/5 * * * *`. Webhook relay and GitHub commit status are **not in scope** (decisions Q2, Q6).
 - **Accept when:**
   - a push to `main` starts a Jenkins build within about 5 minutes without clicking Build;
   - the build's cause shows "Started by an SCM change".
 
-### J8: Failure, recovery and evidence
+### J9: Failure, recovery and evidence
 
 - **F1:** a failing test on a temporary branch. Test fails; Build, Smoke and Publish are skipped.
 - **F2:** a broken Dockerfile. Test passes; Build fails; Publish is skipped.
 - **F3:** a missing or invalid credential. Publish fails before pushing anything.
-- **Recovery:** restore backup #2 into a fresh volume, and check that jobs and credentials are back.
+- **Recovery:** restore backup #2b into a fresh volume, and check that jobs and credentials are back.
 - **Accept when:**
   - every failure is visible in the stage view;
   - cleanup ran after each failure, with nothing left behind;
@@ -494,7 +600,7 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
   - the restore works;
   - `JENKINS_GUIDE.md` and the screenshots are complete.
 
-### J9: Azure deploy stage (in the Azure phase, not now)
+### J10: Azure deploy stage (in the Azure phase, not now)
 
 - **Accept when (later):** deploy by immutable tag; `/health` returns 200 on Azure; rollback is demonstrated; only one deployer runs automatically.
 
@@ -517,7 +623,9 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
 |---|---|---|
 | Docker socket = root-equivalent access | A compromised Jenkins controls all containers and shared files | Controls S1–S10 (§4.3); stop Jenkins when not in use |
 | Jenkins exposed to the network or internet | Remote takeover | Bind to 127.0.0.1; no tunnels to the Jenkins page |
-| Overwriting GitHub Actions tags | Broken traceability / wrong deploys | Tag ownership + enforcement regex (§9) |
+| Overwriting GitHub Actions tags | Broken traceability / wrong deploys | Tag ownership + enforcement regex (§9); J7 checks `latest` is unchanged after publishing |
+| Overwriting a Jenkins per-build tag (e.g. job recreated, build numbers restart) | Two builds under one tag | J7 refuses to push if the per-build tag already exists on Docker Hub |
+| Publishing an untested image | Broken image on Docker Hub | Publish only after Test/Build/Smoke pass; same image ID re-checked, never rebuilt |
 | Overwriting `clientflow-crm:local` or port 8000 clashes | Local dev disrupted | `compose.jenkins.yaml` override, unique project names |
 | Broad cleanup deletes your other data | Data loss (Ollama, etc.) | Cleanup only by label or project; never system or volume prune |
 | Laptop RAM pressure | Slow or failing builds | 2 GB limit, one build at a time, close heavy apps |

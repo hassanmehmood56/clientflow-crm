@@ -1,13 +1,21 @@
-// ClientFlow CRM -- Jenkins pipeline (Phase J5: CI stages only, NO publish).
+// ClientFlow CRM -- Jenkins pipeline (J5 CI stages + J7 Docker Hub publishing).
 //
-//   Checkout -> Preflight -> Test -> Build image -> Smoke test
+//   Checkout -> Preflight -> Test -> Build image -> Smoke test -> Publish
 //
-// Design (JENKINS_IMPLEMENTATION_PLAN.md S8, JENKINS_J5_PLAN.md R1-R12):
+// Design (JENKINS_IMPLEMENTATION_PLAN.md S8/S9 and J7, JENKINS_J5_PLAN.md R1-R12):
 // - Mirrors .github/workflows/ci-cd.yml (same requirements.txt, pytest,
 //   flask db check, Dockerfile, compose.yaml and smoke checks); neither
 //   system depends on the other.
-// - NO credentials are used in J5: no Docker Hub login, no push. Publish
-//   (main only) is added in J6.
+// - J7 Publish: only for origin/main and origin/ci/jenkins, only after
+//   Test, Build and Smoke passed. Pushes the already-tested image (never
+//   rebuilt) as hassancontainers/clientflow-crm:jenkins-<n>-<sha7> and
+//   :jenkins-latest. Never pushes GitHub Actions tags (latest, 40-char SHA,
+//   v*), never overwrites an existing per-build tag. The credential
+//   dockerhub-jenkins is bound only around `docker login --password-stdin`,
+//   inside a per-build temporary DOCKER_CONFIG that is logged out and
+//   deleted on success and failure.
+// - Builds use --provenance=false --sbom=false (same as GitHub Actions):
+//   one single-platform image manifest, no attestation entries.
 // - R1: tests run in a throwaway python container with NO mounts (no
 //   jenkins_home, no Docker socket). Source goes in with `git archive |
 //   docker cp`, the JUnit report comes out with `docker cp`.
@@ -20,8 +28,9 @@
 //   `cleanup` block, which Jenkins runs after every other post block.
 // - R11/R12: no prune commands, no `docker volume rm`, no `image rm -f`;
 //   removal only by exact, regex-checked names. Jenkins' own volume, the
-//   local clientflow-crm:local image and every pre-existing volume are
-//   verified untouched at the end of each build.
+//   local clientflow-crm:local image, every pre-existing local tag of the
+//   Docker Hub repository and every pre-existing volume are verified
+//   untouched at the end of each build.
 
 pipeline {
     agent any
@@ -41,6 +50,10 @@ pipeline {
         TEST_CONTAINER       = "clientflow-ci-jenkins-${BUILD_NUMBER}-test"
         // Same Python base as the application Dockerfile.
         PY_IMAGE             = 'python:3.12-slim-trixie'
+        // J7 publishing target. Jenkins owns only the jenkins-* tag family.
+        PUBLISH_REPO         = 'hassancontainers/clientflow-crm'
+        PUBLISH_NAMESPACE    = 'hassancontainers'
+        PUBLISH_LATEST_TAG   = 'jenkins-latest'
     }
 
     stages {
@@ -54,10 +67,17 @@ pipeline {
                         error("Checkout did not produce a full 40-character commit SHA")
                     }
                     env.SHORT_SHA = env.GIT_COMMIT.substring(0, 7)
+                    env.PUBLISH_TAG = "jenkins-${env.BUILD_NUMBER}-${env.SHORT_SHA}".toString()
+                    env.PUBLISH_ENABLED = publishBranchAllowed() ? 'true' : 'false'
                     bashStep('''
 test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
 echo "Branch: ${GIT_BRANCH:-unknown}"
 git log -1 --format='Commit:  %H%nSubject: %s%nDate:    %cI'
+if [ "$PUBLISH_ENABLED" = true ]; then
+  echo "Publishing: enabled for this branch ($PUBLISH_REPO:$PUBLISH_TAG + $PUBLISH_LATEST_TAG, after all checks pass)"
+else
+  echo "Publishing: disabled for this branch (only origin/main and origin/ci/jenkins publish)"
+fi
 ''')
                 }
             }
@@ -68,6 +88,9 @@ git log -1 --format='Commit:  %H%nSubject: %s%nDate:    %cI'
                 script {
                     assertCiNames()
                     ensureCiPaths()
+                    if (env.PUBLISH_ENABLED == 'true') {
+                        assertPublishNames()
+                    }
                 }
                 bashStep('''
 echo "== Tools"
@@ -105,12 +128,28 @@ existing=$( {
 } )
 if [ -n "$existing" ]; then echo "Compose project $COMPOSE_PROJECT_NAME already has resources"; exit 1; fi
 
-# R12b: baseline of what must survive this build.
+# J7: Jenkins never moves or removes a local tag it did not create, so the
+# local publish tags must not exist yet (fail early, before the tests run).
+if [ "$PUBLISH_ENABLED" = true ]; then
+  for ref in "$PUBLISH_REPO:$PUBLISH_TAG" "$PUBLISH_REPO:$PUBLISH_LATEST_TAG"; do
+    if docker image inspect "$ref" >/dev/null 2>&1; then
+      echo "Local tag $ref already exists (image $(docker image inspect -f '{{.Id}}' "$ref" | cut -c1-19))."
+      echo "Jenkins will not move or remove a tag it did not create. Remove that local tag manually, then re-run."
+      exit 1
+    fi
+  done
+fi
+
+# R12b: baseline of what must survive this build, including every local tag
+# of the Docker Hub repository that existed before it (e.g. :latest).
 {
   echo "local_image=$(docker image inspect -f '{{.Id}}' clientflow-crm:local 2>/dev/null || echo absent)"
   docker volume ls -q | sort | sed 's/^/volume=/'
+  for ref in $(docker images --format '{{.Repository}}:{{.Tag}}' "$PUBLISH_REPO" | grep -v ':<none>$' | sort); do
+    echo "repo_tag=$ref $(docker image inspect -f '{{.Id}}' "$ref")"
+  done
 } > "$BASELINE_FILE"
-echo "Baseline: clientflow-crm:local=$(sed -n 's/^local_image=//p' "$BASELINE_FILE" | cut -c1-19), $(grep -c '^volume=' "$BASELINE_FILE" || true) pre-existing volume(s)"
+echo "Baseline: clientflow-crm:local=$(sed -n 's/^local_image=//p' "$BASELINE_FILE" | cut -c1-19), $(grep -c '^volume=' "$BASELINE_FILE" || true) pre-existing volume(s), $(grep -c '^repo_tag=' "$BASELINE_FILE" || true) local $PUBLISH_REPO tag(s)"
 ''')
             }
         }
@@ -168,8 +207,12 @@ docker cp .jenkins-ci/run-tests.sh "$TEST_CONTAINER:/tmp/run-tests.sh"
         stage('Build image') {
             steps {
                 bashStep('''
-echo "+ docker build -t $CI_IMAGE ."
+echo "+ docker build --provenance=false --sbom=false -t $CI_IMAGE ."
+# No provenance/SBOM attestations: a single image manifest, as GitHub Actions
+# builds it (provenance: false, sbom: false). The tested image is the one
+# that Publish pushes, so these flags belong here, not in Publish.
 docker build --progress=plain \
+  --provenance=false --sbom=false \
   --label "org.opencontainers.image.revision=$GIT_COMMIT" \
   --label "org.opencontainers.image.source=https://github.com/hassanmehmood56/clientflow-crm" \
   --label org.clientflow.ci=jenkins \
@@ -248,6 +291,25 @@ echo "Smoke env file created (mode $(stat -c %a "$SMOKE_ENV_FILE"); values not s
                 }
             }
         }
+
+        // J7. Declarative skips this stage automatically when any earlier
+        // stage failed, so an image that did not pass Test, Build and Smoke
+        // can never reach it; the steps re-check that anyway.
+        stage('Publish') {
+            when {
+                expression {
+                    if (publishBranchAllowed()) { return true }
+                    echo "Publish skipped: branch '${env.GIT_BRANCH}' may not publish (allowed: origin/main, origin/ci/jenkins)"
+                    return false
+                }
+            }
+            options {
+                timeout(time: 15, unit: 'MINUTES')
+            }
+            steps {
+                script { publishImage() }
+            }
+        }
     }
 
     post {
@@ -259,7 +321,10 @@ echo "Smoke env file created (mode $(stat -c %a "$SMOKE_ENV_FILE"); values not s
             script {
                 def tests = bashOut('grep -o \'tests="[0-9]*"\' reports/junit.xml | head -1 | tr -dc 0-9 || true')
                 def imageId = env.CI_IMAGE_ID ? env.CI_IMAGE_ID.substring(7, 19) : 'unknown'
-                currentBuild.description = "${env.SHORT_SHA} | image ${imageId} | ${tests} tests passed | not published (J5)"
+                def published = env.PUBLISHED_DIGEST ?
+                    "published ${env.PUBLISH_TAG} + ${env.PUBLISH_LATEST_TAG} (${env.PUBLISHED_DIGEST.substring(0, 19)})" :
+                    "not published (branch ${env.GIT_BRANCH})"
+                currentBuild.description = "${env.SHORT_SHA} | image ${imageId} | ${tests} tests passed | ${published}"
             }
         }
         cleanup {
@@ -309,9 +374,260 @@ def ensureCiPaths() {
         env.CI_TMP = t
         env.SMOKE_ENV_FILE = "${t}/smoke-${env.BUILD_TAG}.env".toString()
         env.BASELINE_FILE = "${t}/baseline-${env.BUILD_TAG}.txt".toString()
-        // Reserved for the J6 publish stage (R9); never created in J5.
+        // J7 (R9): per-build temporary Docker client configuration, created
+        // only by Publish (mkdir without -p, so always fresh) and removed by
+        // Publish and again by ciCleanup().
         env.DOCKER_CONFIG_TMP = "${t}/docker-config-${env.BUILD_TAG}".toString()
     }
+}
+
+// J7 publishing branch policy (approved, temporary): main and ci/jenkins only.
+// GIT_BRANCH comes from `checkout scm`, e.g. origin/ci/jenkins.
+def publishBranchAllowed() {
+    def b = env.GIT_BRANCH ?: ''
+    return b == 'origin/main' || b == 'origin/ci/jenkins'
+}
+
+// J7 tag guard (plan S9): exactly this repository, exactly this build's tag,
+// and never a GitHub Actions tag family (latest, 40-character SHA, v*).
+def assertPublishNames() {
+    if (env.PUBLISH_REPO != 'hassancontainers/clientflow-crm' || env.PUBLISH_NAMESPACE != 'hassancontainers') {
+        error("Publish guard: unexpected repository '${env.PUBLISH_REPO}'")
+    }
+    def sha = env.GIT_COMMIT ?: ''
+    if (!sha.matches('[0-9a-f]{40}')) {
+        error('Publish guard: the checked-out commit SHA is unknown')
+    }
+    def t = env.PUBLISH_TAG ?: ''
+    if (!t.matches('jenkins-[0-9]+-[0-9a-f]{7}') ||
+            t != "jenkins-${env.BUILD_NUMBER}-${sha.substring(0, 7)}".toString()) {
+        error("Publish guard: unexpected per-build tag '${t}'")
+    }
+    if (env.PUBLISH_LATEST_TAG != 'jenkins-latest') {
+        error("Publish guard: unexpected moving tag '${env.PUBLISH_LATEST_TAG}'")
+    }
+    for (x in [t, env.PUBLISH_LATEST_TAG]) {
+        if (x == 'latest' || x.matches('[0-9a-f]{40}') || x.startsWith('v')) {
+            error("Publish guard: '${x}' belongs to GitHub Actions; Jenkins never pushes it")
+        }
+    }
+}
+
+// J7 Publish. Pushes the image that passed Test and Smoke; never rebuilds.
+def publishImage() {
+    // Defence in depth: the `when` gate and declarative stage skipping
+    // already guarantee these. Checked again before any credential is used.
+    if (!publishBranchAllowed()) {
+        error("PUBLISH REFUSED: branch '${env.GIT_BRANCH}' may not publish")
+    }
+    if (currentBuild.currentResult != 'SUCCESS') {
+        error("PUBLISH REFUSED: build result is ${currentBuild.currentResult}, not SUCCESS")
+    }
+    assertCiNames()
+    assertPublishNames()
+    ensureCiPaths()
+    if (!(env.CI_IMAGE_ID ?: '').matches('sha256:[0-9a-f]{64}')) {
+        error('PUBLISH REFUSED: the ID of the tested image is unknown')
+    }
+
+    // 1. Tag the tested image twice; both tags must be exactly that image.
+    bashStep(publishLocalTagScript())
+
+    def failure = null
+    try {
+        withEnv(["DOCKER_CONFIG=${env.DOCKER_CONFIG_TMP}"]) {
+            // 2. The token exists only inside this one step (masked by Jenkins).
+            withCredentials([usernamePassword(credentialsId: 'dockerhub-jenkins',
+                    usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
+                bashStep(publishLoginScript())
+            }
+            // 3. Existence check, push, digest verification (temporary login only).
+            bashStep(publishPushScript())
+        }
+        def digest = bashOut("sed -n 's/^manifest_digest=//p' reports/publish.txt")
+        if (!digest.matches('sha256:[0-9a-f]{64}')) {
+            error('PUBLISH FAILED: no verified manifest digest was recorded')
+        }
+        env.PUBLISHED_DIGEST = digest
+    } catch (err) {
+        failure = err
+    }
+
+    // 4. Success or failure: log out and delete the temporary authentication data.
+    def removed = true
+    try {
+        withEnv(["DOCKER_CONFIG=${env.DOCKER_CONFIG_TMP}"]) {
+            bashStep(publishLogoutScript())
+        }
+    } catch (err) {
+        removed = false
+        echo "Temporary Docker Hub login could not be removed here (ciCleanup retries): ${err}"
+    }
+    if (failure) { throw failure }
+    if (!removed) { error('Temporary Docker Hub authentication data was not removed') }
+}
+
+def publishLocalTagScript() {
+    return '''
+src=$(docker image inspect -f '{{.Id}}' "$CI_IMAGE" 2>/dev/null) || { echo "PUBLISH REFUSED: the tested image $CI_IMAGE is missing"; exit 1; }
+if [ "$src" != "$CI_IMAGE_ID" ]; then
+  echo "PUBLISH REFUSED: $CI_IMAGE is now $src, but the image that passed the tests is $CI_IMAGE_ID"; exit 1
+fi
+rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$CI_IMAGE")
+bld=$(docker image inspect -f '{{index .Config.Labels "org.clientflow.jenkins.build"}}' "$CI_IMAGE")
+if [ "$rev" != "$GIT_COMMIT" ] || [ "$bld" != "$BUILD_NUMBER" ]; then
+  echo "PUBLISH REFUSED: image labels (revision $rev, build $bld) do not match commit $GIT_COMMIT, build $BUILD_NUMBER"; exit 1
+fi
+B="$PUBLISH_REPO:$PUBLISH_TAG"; L="$PUBLISH_REPO:$PUBLISH_LATEST_TAG"
+for ref in "$B" "$L"; do
+  if docker image inspect "$ref" >/dev/null 2>&1; then
+    echo "PUBLISH REFUSED: local tag $ref already exists; Jenkins does not move tags it did not create"; exit 1
+  fi
+done
+for ref in "$B" "$L"; do
+  echo "+ docker tag $CI_IMAGE $ref"
+  docker tag "$CI_IMAGE" "$ref"
+done
+for ref in "$B" "$L"; do
+  id=$(docker image inspect -f '{{.Id}}' "$ref")
+  if [ "$id" != "$CI_IMAGE_ID" ]; then
+    echo "PUBLISH REFUSED: $ref is $id, expected the tested image $CI_IMAGE_ID"; exit 1
+  fi
+done
+echo "Local tags verified: $B and $L -> $CI_IMAGE_ID (the image that passed Test and Smoke; not rebuilt)"
+'''
+}
+
+// Runs inside withCredentials. No tracing (bashStep has no -x; `set +x` is
+// explicit as well); the token goes to docker only through stdin.
+def publishLoginScript() {
+    return '''
+set +x
+case "$DOCKER_CONFIG" in */docker-config-jenkins-*) ;; *) echo "PUBLISH REFUSED: unexpected DOCKER_CONFIG path"; exit 1;; esac
+umask 077
+mkdir -m 700 "$DOCKER_CONFIG"
+if [ "$DH_USER" != "$PUBLISH_NAMESPACE" ]; then
+  echo "PUBLISH REFUSED: the dockerhub-jenkins username is not the repository namespace $PUBLISH_NAMESPACE (nothing was pushed)"; exit 1
+fi
+if ! login_out=$(printf '%s' "$DH_TOKEN" | docker login --username "$DH_USER" --password-stdin 2>&1); then
+  echo "Docker Hub login FAILED (nothing was pushed):"
+  printf '%s\\n' "$login_out" | grep -vi 'stored unencrypted' | sed 's/^/  /' || true
+  exit 1
+fi
+echo "Docker Hub login: OK (temporary DOCKER_CONFIG, mode $(stat -c %a "$DOCKER_CONFIG"))"
+'''
+}
+
+// Runs after withCredentials has ended: the token is no longer in the
+// environment; the temporary DOCKER_CONFIG carries the login.
+def publishPushScript() {
+    return '''
+R="$PUBLISH_REPO"; T="$PUBLISH_TAG"; L="$PUBLISH_LATEST_TAG"
+fail() { echo "PUBLISH FAILED: $*"; exit 1; }
+inspect() { docker buildx imagetools inspect "$1" --format "$2"; }
+is_digest() { [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]; }
+case "$DOCKER_CONFIG" in */docker-config-jenkins-*) ;; *) fail "unexpected DOCKER_CONFIG path";; esac
+test -f "$DOCKER_CONFIG/config.json" || fail "not logged in through the temporary DOCKER_CONFIG"
+
+# a) Never overwrite a per-build tag: it must not exist on Docker Hub yet.
+if out=$(inspect "$R:$T" '{{.Manifest.Digest}}' 2>&1); then
+  fail "$R:$T already exists on Docker Hub ($out). Per-build tags are never overwritten; nothing was pushed."
+fi
+case "$out" in
+  *": not found"*) echo "Docker Hub: $R:$T does not exist yet (OK)";;
+  *) printf '%s\\n' "$out" | sed 's/^/  /'; fail "could not confirm that $R:$T is absent (see above); nothing was pushed.";;
+esac
+
+# b) GitHub Actions' moving tag, recorded to prove Jenkins leaves it alone.
+#    Mandatory: without a valid baseline digest nothing is pushed.
+gha_before=$(inspect "$R:latest" '{{.Manifest.Digest}}') || fail "cannot read the digest of GitHub Actions tag $R:latest before publishing (see above); nothing was pushed."
+is_digest "$gha_before" || fail "GitHub Actions tag $R:latest returned an invalid digest before publishing: '$gha_before'; nothing was pushed."
+echo "GitHub Actions tag $R:latest before publishing: $gha_before"
+
+# c) docker push; keeps the manifest digest that the push itself reports.
+push_tag() {
+  echo "+ docker push $1"
+  local log
+  if ! log=$(docker push "$1" 2>&1); then printf '%s\\n' "$log"; fail "docker push $1 failed"; fi
+  printf '%s\\n' "$log"
+  pushed=$(printf '%s\\n' "$log" | grep -oE 'digest: sha256:[0-9a-f]{64}' | tail -1 | cut -d' ' -f2 || true)
+}
+
+# d) Per-build tag first (it never moves).
+push_tag "$R:$T"; pushed_T="$pushed"
+d1=$(inspect "$R:$T" '{{.Manifest.Digest}}') || fail "cannot read $R:$T back from Docker Hub"
+is_digest "$d1" || fail "Docker Hub returned an invalid manifest digest for $R:$T: '$d1'"
+mt=$(inspect "$R:$T" '{{.Manifest.MediaType}}') || fail "cannot read the manifest media type of $R:$T"
+case "$mt" in
+  application/vnd.oci.image.manifest.v1+json|application/vnd.docker.distribution.manifest.v2+json) ;;
+  *) fail "$R:$T is '$mt'; expected a single image manifest (provenance/SBOM disabled)";;
+esac
+rev=$(inspect "$R:$T" '{{index .Image.Config.Labels "org.opencontainers.image.revision"}}') || fail "cannot read the image labels of $R:$T"
+[ "$rev" = "$GIT_COMMIT" ] || fail "$R:$T has revision label '$rev', expected $GIT_COMMIT"
+
+# e) Manifest digest vs. the pushing side (push output and/or the local
+#    image's RepoDigests) -- never vs. the local image ID.
+src=""
+if [ -n "$pushed_T" ]; then
+  [ "$pushed_T" = "$d1" ] || fail "docker push reported $pushed_T, but Docker Hub serves $d1 for $R:$T"
+  src="docker push output"
+fi
+repo_digests=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$CI_IMAGE" | sed 's#^docker.io/##' | grep -F "$R@" || true)
+if [ -n "$repo_digests" ]; then
+  printf '%s\\n' "$repo_digests" | grep -qxF "$R@$d1" || fail "local RepoDigests ($(echo $repo_digests)) do not include $R@$d1"
+  src="${src:+$src + }local RepoDigests"
+fi
+[ -n "$src" ] || fail "no pushing-side manifest digest to compare with $d1 (push output and RepoDigests both empty)"
+echo "Verified $R:$T -> $d1 ($mt, revision $GIT_COMMIT; matches $src)"
+if [ "$d1" = "$CI_IMAGE_ID" ]; then same=equal; else same=different; fi
+echo "Note: the local image ID is $same to the manifest digest (informational only, not used for verification)"
+
+# f) Moving tag: same image, so it must serve the same manifest digest.
+push_tag "$R:$L"; pushed_L="$pushed"
+d2=$(inspect "$R:$L" '{{.Manifest.Digest}}') || fail "cannot read $R:$L back from Docker Hub"
+is_digest "$d2" || fail "Docker Hub returned an invalid manifest digest for $R:$L: '$d2'"
+[ "$d2" = "$d1" ] || fail "$R:$L serves $d2, but $R:$T serves $d1"
+if [ -n "$pushed_L" ] && [ "$pushed_L" != "$d1" ]; then fail "docker push reported $pushed_L for $R:$L, expected $d1"; fi
+d1_again=$(inspect "$R:$T" '{{.Manifest.Digest}}') || fail "cannot re-read $R:$T"
+[ "$d1_again" = "$d1" ] || fail "$R:$T changed during publishing ($d1 -> $d1_again)"
+echo "Verified $R:$L -> $d2 (same manifest as $R:$T)"
+
+# g) GitHub Actions' tag unchanged (always checked; no success without it).
+gha_after=$(inspect "$R:latest" '{{.Manifest.Digest}}') || fail "cannot re-read GitHub Actions tag $R:latest after publishing"
+is_digest "$gha_after" || fail "GitHub Actions tag $R:latest returned an invalid digest after publishing: '$gha_after'"
+[ "$gha_after" = "$gha_before" ] || fail "GitHub Actions tag $R:latest changed during publishing ($gha_before -> $gha_after)"
+gha_note="unchanged $gha_before"
+echo "GitHub Actions tag $R:latest: $gha_note"
+
+mkdir -p reports
+{
+  echo "repository=$R"
+  echo "build_tag=$T"
+  echo "moving_tag=$L"
+  echo "manifest_digest=$d1"
+  echo "media_type=$mt"
+  echo "revision=$GIT_COMMIT"
+  echo "branch=$GIT_BRANCH"
+  echo "jenkins_build=$BUILD_NUMBER"
+  echo "local_image_id=$CI_IMAGE_ID"
+  echo "digest_verified_against=$src"
+  echo "github_actions_latest=$gha_note"
+} > reports/publish.txt
+echo "PUBLISHED: $R:$T and $R:$L -> $d1"
+'''
+}
+
+def publishLogoutScript() {
+    return '''
+set +x
+case "$DOCKER_CONFIG" in */docker-config-jenkins-*) ;; *) echo "Unexpected DOCKER_CONFIG path; not removing it"; exit 1;; esac
+if [ -d "$DOCKER_CONFIG" ]; then
+  docker logout >/dev/null 2>&1 || true
+  rm -rf "$DOCKER_CONFIG"
+fi
+if [ -e "$DOCKER_CONFIG" ]; then echo "TEMPORARY DOCKER_CONFIG STILL PRESENT: $DOCKER_CONFIG"; exit 1; fi
+echo "Docker Hub: logged out; temporary DOCKER_CONFIG removed"
+'''
 }
 
 // The ONLY way this pipeline calls Docker Compose (R10).
@@ -390,6 +706,35 @@ fi
         problems << "test container: ${err}"
     }
 
+    // 3a. J7 local publish tags: exact, guarded names only, and only while
+    //     they still point to THIS build's image (never -f, never by ID).
+    //     Must run before step 3, or step 3 would only untag the image.
+    def publishNamesOk = false
+    try {
+        assertPublishNames()
+        publishNamesOk = true
+    } catch (err) {
+        echo "Cleanup: publish names unavailable (${err.message}); no publish tags were created"
+    }
+    if (publishNamesOk) {
+        try {
+            bashStep('''
+for ref in "$PUBLISH_REPO:$PUBLISH_TAG" "$PUBLISH_REPO:$PUBLISH_LATEST_TAG"; do
+  id=$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null || true)
+  [ -n "$id" ] || continue
+  if [ -n "${CI_IMAGE_ID:-}" ] && [ "$id" = "$CI_IMAGE_ID" ]; then
+    echo "+ docker image rm $ref"
+    docker image rm "$ref" >/dev/null
+  else
+    echo "Cleanup: keeping $ref (not this build's image)"
+  fi
+done
+''')
+        } catch (err) {
+            problems << "publish tags: ${err}"
+        }
+    }
+
     // 3. CI image: exact, guarded tag only; never -f, never by ID (R12a).
     try {
         bashStep('''
@@ -402,13 +747,15 @@ fi
         problems << "CI image: ${err}"
     }
 
-    // 4. Temporary files: smoke env file and the (J6) Docker config path (R4, R9).
+    // 4. Temporary files: smoke env file and the J7 Docker config path (R4, R9).
     try {
         bashStep('''
 case "$SMOKE_ENV_FILE" in */smoke-jenkins-*.env) rm -f "$SMOKE_ENV_FILE";; *) echo "Unexpected env file path"; exit 1;; esac
 case "$DOCKER_CONFIG_TMP" in */docker-config-jenkins-*) rm -rf "$DOCKER_CONFIG_TMP";; *) echo "Unexpected DOCKER_CONFIG path"; exit 1;; esac
 test ! -e "$SMOKE_ENV_FILE" && test ! -e "$DOCKER_CONFIG_TMP"
-echo "Cleanup: temporary env file and DOCKER_CONFIG path are absent"
+auth=$(find "$CI_TMP" -maxdepth 3 -name config.json 2>/dev/null || true)
+if [ -n "$auth" ]; then echo "LEFTOVER Docker client config: $auth"; exit 1; fi
+echo "Cleanup: temporary env file and DOCKER_CONFIG path are absent; no Docker config.json in $CI_TMP"
 ''')
     } catch (err) {
         problems << "temporary files: ${err}"
@@ -425,6 +772,10 @@ left=$( { docker ps -aq --filter "label=com.docker.compose.project=$P"
           docker network ls -q --filter "name=^${P}_"; } )
 if [ -n "$left" ]; then echo "LEFTOVER resources of $P: $(echo $left)"; fail=1; fi
 if docker image inspect "$CI_IMAGE" >/dev/null 2>&1; then echo "LEFTOVER image $CI_IMAGE"; fail=1; fi
+# J7: the build's image must be gone entirely (no publish tag kept it alive).
+if [ -n "${CI_IMAGE_ID:-}" ] && docker image inspect "$CI_IMAGE_ID" >/dev/null 2>&1; then
+  echo "LEFTOVER image $CI_IMAGE_ID still tagged: $(docker image inspect -f '{{join .RepoTags " "}}' "$CI_IMAGE_ID")"; fail=1
+fi
 if [ -f "$BASELINE_FILE" ]; then
   was=$(sed -n 's/^local_image=//p' "$BASELINE_FILE")
   now=$(docker image inspect -f '{{.Id}}' clientflow-crm:local 2>/dev/null || echo absent)
@@ -432,8 +783,15 @@ if [ -f "$BASELINE_FILE" ]; then
   for v in $(sed -n 's/^volume=//p' "$BASELINE_FILE"); do
     docker volume inspect "$v" >/dev/null 2>&1 || { echo "PROTECTED VOLUME MISSING: $v"; fail=1; }
   done
+  # J7: every local tag of the Docker Hub repository that existed before
+  # this build (e.g. :latest) still points to the same image.
+  while read -r ref id; do
+    [ -n "$ref" ] || continue
+    now=$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null || echo absent)
+    if [ "$now" != "$id" ]; then echo "PROTECTED TAG CHANGED: $ref $id -> $now"; fail=1; fi
+  done < <(sed -n 's/^repo_tag=//p' "$BASELINE_FILE")
   if [ "$fail" -eq 0 ]; then
-    echo "Verified: no leftovers; clientflow-crm:local unchanged; all $(grep -c '^volume=' "$BASELINE_FILE" || true) pre-existing volume(s) present"
+    echo "Verified: no leftovers; clientflow-crm:local unchanged; all $(grep -c '^volume=' "$BASELINE_FILE" || true) pre-existing volume(s) present; $(grep -c '^repo_tag=' "$BASELINE_FILE" || true) pre-existing $PUBLISH_REPO tag(s) unchanged"
   fi
   rm -f "$BASELINE_FILE"
 else
