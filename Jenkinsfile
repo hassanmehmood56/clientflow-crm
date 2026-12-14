@@ -385,7 +385,7 @@ def ensureCiPaths() {
 // GIT_BRANCH comes from `checkout scm`, e.g. origin/ci/jenkins.
 def publishBranchAllowed() {
     def b = env.GIT_BRANCH ?: ''
-    return b == 'origin/main' || b == 'origin/ci/jenkins'
+    return b == 'origin/main' || b == 'origin/ci/jenkins' || b == 'origin/j9/f3-credential-failure' // J9 F3a P1: temporary branch only, never merge
 }
 
 // J7 tag guard (plan S9): exactly this repository, exactly this build's tag,
@@ -437,12 +437,12 @@ def publishImage() {
     try {
         withEnv(["DOCKER_CONFIG=${env.DOCKER_CONFIG_TMP}"]) {
             // 2. The token exists only inside this one step (masked by Jenkins).
-            withCredentials([usernamePassword(credentialsId: 'dockerhub-jenkins',
+            withCredentials([usernamePassword(credentialsId: 'dockerhub-j9-missing', // J9 F3a P2: ID that does not exist
                     usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
                 bashStep(publishLoginScript())
             }
             // 3. Existence check, push, digest verification (temporary login only).
-            bashStep(publishPushScript())
+            error('J9 F3a: push step removed on this temporary branch') // J9 F3a P3: replaces the only publishPushScript() call
         }
         def digest = bashOut("sed -n 's/^manifest_digest=//p' reports/publish.txt")
         if (!digest.matches('sha256:[0-9a-f]{64}')) {
