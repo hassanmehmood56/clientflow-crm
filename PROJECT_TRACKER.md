@@ -2,7 +2,7 @@
 
 > Living document for our Cloud Computing course project.
 > **Course:** Cloud Computing · **Type:** Group project (3–4 students)
-> **Last updated:** 2026-11-30
+> **Last updated:** 2026-11-30. The DevOps/CI-CD progress (§9.1) and outstanding decisions (§13) were synchronized on 2026-12-14.
 
 ---
 
@@ -197,6 +197,8 @@ flowchart TD
 
 - Push/merge to `main` triggers **both** pipelines (Jenkins via webhook, GitHub
   Actions via workflow trigger).
+  *(2026-12-14: this conflicts with the later Jenkins decision to use Poll SCM
+  with no webhook. It is listed, unresolved, in §13.)*
 - Each pipeline runs the same 4 logical stages: **test** (quality gate, REL-2) →
   **build** (one shared Dockerfile, DEP-1) → **push** (Docker Hub) → **deploy**
   (Azure).
@@ -352,6 +354,15 @@ Both pipelines remain **independently** capable of the complete CI/CD process an
 deploy the **same app** to the **same Azure target**. Simple coordination only —
 no orchestration.
 
+> **2026-12-14 note.** This table is the original Task 1.6 design. What has
+> since been implemented, or decided for Jenkins, differs in places:
+> - Jenkins uses Poll SCM, not a webhook, and deploys only with manual approval
+>   (`JENKINS_IMPLEMENTATION_PLAN.md` Q2, Q5).
+> - GitHub Actions also publishes on push to `main`.
+>
+> These are listed in §13 and are **not yet reconciled**. The table above is
+> kept unchanged until they are decided.
+
 ### 7.2 Consistent pipeline stages (identical in both pipelines)
 1. Checkout source code
 2. Install dependencies
@@ -407,6 +418,11 @@ implementation):
 - Fall back to Jenkins **polling** GitHub if a tunnel is impractical.
 - Protect the webhook with a shared **secret**; keep the Jenkins admin behind
   authentication, never public.
+
+> **2026-12-14 note.** The Jenkins plan (decision Q2, approved 2026-12-12) chose
+> **Poll SCM every 5 minutes, with no webhook, relay or tunnel**. Jenkins is
+> reachable only on `127.0.0.1:8080`. No webhook secret exists in Jenkins: the
+> only stored credential is `dockerhub-jenkins`. See §13 (item A/B).
 
 ### 7.4 Secrets & credentials required (documented, never committed)
 | Pipeline | Stored in | Required secrets |
@@ -497,11 +513,11 @@ clientflow-crm/
 - [ ] **Phase 4** — Flask application development
 - [ ] **Phase 5** — Database and application testing
 - [ ] **Phase 6** — Git and GitHub collaboration
-- [ ] **Phase 7** — Docker containerization
-- [ ] **Phase 8** — Docker Hub
-- [ ] **Phase 9** — Jenkins installation and configuration
-- [ ] **Phase 10** — Jenkins CI/CD pipeline
-- [ ] **Phase 11** — GitHub Actions pipeline
+- [x] **Phase 7** — Docker containerization — ✅ commit `193d209` (see §9.1)
+- [x] **Phase 8** — Docker Hub — ✅ `hassancontainers/clientflow-crm` (see §9.1)
+- [x] **Phase 9** — Jenkins installation and configuration — ✅ J0–J4, J6 (see §9.1)
+- [ ] **Phase 10** — Jenkins CI/CD pipeline — 🔶 in progress: CI + Docker Hub publish done (J5, J7); triggers (J8), failure evidence (J9) open
+- [x] **Phase 11** — GitHub Actions pipeline — ✅ CI + Docker Hub publish (PR #1); Azure deploy belongs to Phase 14
 - [ ] **Phase 12** — Microsoft Azure infrastructure
 - [ ] **Phase 13** — Deployment through Jenkins
 - [ ] **Phase 14** — Deployment through GitHub Actions
@@ -525,6 +541,37 @@ Task 2.1 (Software Installation & Verification).
 
 > Note: "Identify the CRM modules" is already complete — the 5 modules are
 > defined in the locked scope (§2) and functional requirements (§3).
+
+> Note (2026-12-14): the checkboxes for Phases 2–6 were **not reconciled** in
+> this DevOps/CI-CD sync. The Git history shows the application milestones were
+> committed (auth, Contacts, Leads, Deals, Activities, Dashboard, UI). Phase 6
+> (team collaboration) has not been verified. Phases 12–18 are not started.
+
+### 9.1 DevOps / CI-CD progress (verified 2026-12-14)
+
+All items below were checked against the Git repository, the running Jenkins
+controller (read-only), Docker Hub (anonymous, read-only) and the evidence in
+`D:\CRM\evidence\`. Jenkins details are in `JENKINS_IMPLEMENTATION_PLAN.md`.
+
+| Area | Status | Verified evidence |
+|---|---|---|
+| Docker image + Compose (PostgreSQL 17) | ✅ Done | Commit `193d209`: `Dockerfile`, `.dockerignore`, `compose.yaml` |
+| GitHub Actions pipeline | ✅ CI + publish | `.github/workflows/ci-cd.yml`: test → build + smoke → publish. Triggers: PR to `main` (no publish), push to `main`, `v*.*.*` tags, manual run. Merged in PR #1 (`93a36c0`). Runs: PR run on `4f7829e` and push run on `93a36c0`, both success |
+| GitHub Actions Docker Hub tags | ✅ | `latest` and `93a36c0152fa32b4130d5f096e88caf93ba71456` → `sha256:7ff75170…0e6e24`. Also the older manual tag `193d2099…` |
+| Jenkins controller (J1–J3) | ✅ Done | `clientflow-jenkins:2.580.3-2` (Jenkins 2.580.3, JDK 21), `127.0.0.1:8080` only, uid 1000, 1 executor, security on, container healthy |
+| Jenkins credentials (J4, J6) | ✅ Done | One credential, ID `dockerhub-jenkins` (Global). Secret values never inspected |
+| Jenkins CI pipeline (J5) | ✅ Done | Commit `acd1dd5`; `Jenkinsfile` stages Checkout → Preflight → Test → Build image → Smoke test; build #1 SUCCESS, 171 tests |
+| Jenkins Docker Hub publishing (J7) | ✅ Done | Commit `6a33e85`. Build #2 → `jenkins-2-6a33e85`, build #3 → `jenkins-3-6a33e85`. `jenkins-latest` = build #3's digest. GitHub Actions tags unchanged. Acceptance test 3: Publish skipped on a branch that may not publish, Docker Hub unchanged |
+| J7 cleanup | ✅ Done | Temporary Jenkins job, and the remote and local `ci/jenkins-no-publish-test` branches, deleted 2026-12-14. Original job config and builds #1–#3 preserved |
+| Jenkins automatic trigger (J8) | ⏳ Not started | The job has no trigger configured |
+| Jenkins failure/recovery evidence (J9) | ⏳ Not started | — |
+| Azure infrastructure and deployment (both pipelines) | ⏳ Not started | Blocked by the decisions in §13 |
+| Monitoring, failure recovery on Azure, final submission | ⏳ Not started | — |
+
+**Git state (2026-12-14):**
+- Branches: `main` = `93a36c0`, `ci/github-actions` = `4f7829e`, `ci/jenkins` = `6a33e85`. Local and `origin` match.
+- `ci/jenkins` (J1–J7) is **not yet merged** into `main`.
+- `/health` exists, and both pipelines' smoke tests check it.
 
 ---
 
@@ -579,3 +626,27 @@ Task 2.1 (Software Installation & Verification).
 
 - [ ] **Team size** — how many active teammates + do they have GitHub accounts?
   (Needed before Phase 6 — GitHub collaboration.)
+
+---
+
+## 13. Outstanding Decisions Before Azure Deployment
+
+Recorded 2026-12-14. These are **differences between documents, not
+decisions**. None has been changed. Each needs the project owner's approval
+before the Azure phase (and A/B before Jenkins J8 is closed).
+
+| # | Topic | `JENKINS_IMPLEMENTATION_PLAN.md` (approved 2026-12-12) | This tracker (Task 1.6, 2026-11-30) | Decision needed |
+|---|---|---|---|---|
+| A / B | Jenkins trigger | **Poll SCM every 5 minutes** (`H/5 * * * *`). No webhook, relay or tunnel; Jenkins stays on `127.0.0.1` (Q2) | Jenkins triggered by a **GitHub webhook** on push to `main`, via a secure tunnel, with polling only as a fallback (§5.2, §7.1, §7.3, §7.4 "webhook secret", D-12, D-13) | Confirm polling as the final approach, then update §5.2/§7 and D-12/D-13. Also confirm that polling satisfies the rubric item "GitHub webhook / automatic triggers" (§7.6) |
+| C / D | Who deploys to Azure, and how | Jenkins deploys **only with a manual `input` approval**. The automatic strategy is decided in the Azure phase (Q5, §10) | **Both pipelines independently** support full deployment to the same target. Jenkins deploys on push to `main`; GitHub Actions deploys on release tags (§7.1, DEP-2, DEP-3, D-8, D-12) | Choose the deploy trigger for each pipeline. Keep a single automatic deployer, to avoid races |
+| E | Azure database | Not decided ("Azure Database for PostgreSQL is likely; not SQLite", §10) | **TBD**: SQLite on persistent storage vs PostgreSQL (D-6, D-16, PORT-3, §5.4) | Evaluate cost (student/free tier) and technical fit, then decide |
+
+**Related observations (also not resolved):**
+- GitHub Actions already **publishes on push to `main`**, not only on release
+  tags (`.github/workflows/ci-cd.yml`; see `CI_CD_GUIDE.md`). This differs from
+  §7.1, where a pull request runs CI only and a release tag runs the full pipeline.
+- Jenkins tags its images `jenkins-<build>-<sha7>` and `jenkins-latest`
+  (Q3/Q4, approved), not `latest` + the full SHA (§5.2, §7.2, DEP-5). The plan
+  says `jenkins-latest` is never used for deployment. Deploys use immutable tags.
+- The Jenkins job builds `ci/jenkins`. Switching it to `main` waits for
+  `ci/jenkins` to be merged.

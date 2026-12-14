@@ -1,8 +1,24 @@
 # Jenkins Implementation Plan: ClientFlow CRM
 
-**Status:** APPROVED. Branch `ci/jenkins`: J0–J5 done (J5 committed as `acd1dd5`, Jenkins build #1 passed with 171 tests). J6 (credential fix, credential-test job removed, backup #2b) done 2026-12-13. **J7 (Docker Hub publishing) implemented and validated locally, not yet committed or run.** Per-phase results are recorded in §12; J5 details and refinements R1–R12 are in `JENKINS_J5_PLAN.md`; the J7 design is in §12 J7.
-**Date:** 2026-12-12
+**Status:** APPROVED. Branch `ci/jenkins`: **J0–J7 done** (J1–J5 committed as `acd1dd5`; J7 committed as `6a33e85` and pushed). J7 acceptance tests 1–3 passed, and the temporary test job and branch were removed on 2026-12-14. **Next: J8 (Poll SCM trigger), not started.** Per-phase results are in §12. J5 details and refinements R1–R12 are in `JENKINS_J5_PLAN.md`. The J7 design and results are in §12 J7.
+**Date:** 2026-12-12 (documentation synchronized with the repository, Jenkins and Docker Hub on 2026-12-14)
 **Scope:** University semester project (Cloud Computing / DevOps), Jenkins milestone.
+
+## Milestone status (verified 2026-12-14)
+
+| Phase | Status | Evidence |
+|---|---|---|
+| J0 Preparation | ✅ Done | `ci/jenkins` created from `main` at `93a36c0` |
+| J1 Custom Jenkins image | ✅ Done | `jenkins/Dockerfile` (`FROM jenkins/jenkins:2.580.3-jdk21`), image `clientflow-jenkins:2.580.3-2`; commit `acd1dd5` |
+| J2 Run Jenkins (volume, socket) | ✅ Done | `jenkins/compose.yaml`: `127.0.0.1:8080`, uid 1000 + group 0, `cap_drop: ALL`, 2 GB / 2 CPU; container healthy |
+| J3 Setup and hardening | ✅ Done | Jenkins 2.580.3, security on, 1 executor, agent port disabled (`-1`); backup #1 |
+| J4 Credentials | ✅ Done (closed in J6) | Credential ID `dockerhub-jenkins` (Global, username `hassancontainers`) is the only stored credential |
+| J5 CI pipeline (no publish) | ✅ Done | Commit `acd1dd5`; job `ClientFlow-CRM-Jenkins` build #1 SUCCESS, 171 tests |
+| J6 Credential fix | ✅ Done | Working login test (job then deleted); backup #2b |
+| J7 Docker Hub publishing | ✅ Done | Commit `6a33e85734399dbf97ab4fad8c626dd9eeaa6dab`; builds #2 and #3 published; acceptance tests 1–3 passed (§12 J7) |
+| J8 Poll SCM trigger | ⏳ Not started | Job config has `<triggers/>` (empty); the Jenkinsfile has no `triggers` block |
+| J9 Failure, recovery and evidence | ⏳ Not started | — |
+| J10 Azure deploy stage | ⏳ Not started (Azure phase) | Depends on the decisions in `PROJECT_TRACKER.md` §13 |
 
 ## Approved decisions (input to this plan)
 
@@ -224,6 +240,7 @@ Plugins are installed at image build time with `jenkins-plugin-cli --plugin-file
   - Branch: `*/main`.
   - Script path: `Jenkinsfile`.
 - No credentials are needed to clone, because the repository is public.
+- **As implemented (J5–J7):** the job is named **`ClientFlow-CRM-Jenkins`**. Its branch specifier is **`*/ci/jenkins`**, with lightweight checkout and **no triggers yet**. Switching the branch to `*/main` is planned once `ci/jenkins` is merged (J7 branch policy). The planned name `clientflow-crm` was not used.
 
 ### 6.2 Trigger: why not a plain webhook
 
@@ -578,7 +595,38 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
   - after the build: no temporary `DOCKER_CONFIG`, no `config.json` in `jenkins_home`, no local `jenkins-*` tags, no CI image, containers, volumes or networks; `clientflow-crm:local` and the local `latest`/SHA tags unchanged;
   - a second build moves `jenkins-latest` and keeps the first per-build tag;
   - a build on a branch that may not publish skips Publish.
-- **Status (2026-12-13):** implemented and validated locally; not committed, not run in Jenkins, nothing published.
+- **Result (2026-12-13/14):** ✅ **Done. All acceptance criteria met.**
+  - **Commit:** `6a33e85734399dbf97ab4fad8c626dd9eeaa6dab`, `ci(jenkins): add Docker Hub publishing stage (J7)`, on `ci/jenkins`, pushed. `origin/ci/jenkins` is at the same commit.
+  - **Test 1, first publishing build (#2):** SUCCESS, 171 tests, all six stages. Published `jenkins-2-6a33e85` and `jenkins-latest`, both with manifest digest `sha256:6cd704983443ab6a7e4f2d354d09ccc0be2e917f464fbf371efc7b62dc4a261e`. Each is a single OCI image manifest with revision label `6a33e85…`.
+  - **Test 2, second publishing build (#3):** SUCCESS, 171 tests. Published `jenkins-3-6a33e85`. `jenkins-latest` moved to the same digest, `sha256:539dd9112de66a41729e04afc6e5fcf4bf52dcf7414cc2486ea381eee2cfacaa`. `jenkins-2-6a33e85` was kept, unchanged.
+  - **Digest verification:** both builds' archived `reports/publish.txt` record the per-build tag, `jenkins-latest` and the same manifest digest. The digest was verified against the `docker push` output and the local `RepoDigests`. Read-only, anonymous Docker Hub checks matched them.
+  - **GitHub Actions tags unchanged:** before #2, after #2 and after #3:
+    - `latest` and `93a36c0152fa32b4130d5f096e88caf93ba71456` stayed `sha256:7ff751707361596829defc51be25509bfb995e31fef633d8a94349fd2a0e6e24`;
+    - the manual tag `193d2099a83eb2a6b9eba44f7b6484aeb9b72561` stayed `sha256:6098ff8ff8fafe56db061fe932eab09fbcf724c9aa2f1f6307d6770beab454b0`;
+    - no `v*` tag exists.
+
+    Both `publish.txt` files record `github_actions_latest=unchanged`.
+  - **Test 3, branch that may not publish:** a temporary job `ClientFlow-CRM-NoPublish-Test` built branch `ci/jenkins-no-publish-test` (same commit `6a33e85`). Build #1 was SUCCESS with 171 tests.
+    - The log shows `Publishing: disabled for this branch` and `Stage "Publish" skipped due to when conditional`.
+    - No credential was used: 0 matches for `docker login`, `Login Succeeded`, `stored unencrypted` or `dckr_pat`. No `publish.txt` was archived.
+    - Docker Hub was unchanged: the same 6 tags and 6 digests before and after, and `jenkins-1-6a33e85` does not exist.
+  - **No secrets in logs:** the logs of builds #2 and #3 have 0 matches for `stored unencrypted` and `dckr_pat`. No `docker-config*/config.json` remains anywhere in `jenkins_home`.
+  - **Cleanup verified:** no local `jenkins-*` image tags, and no `clientflow-ci-jenkins-*` containers, volumes or networks.
+  - **Evidence in `D:\CRM\evidence\` (outside the repository):**
+    - Docker Hub snapshots: `j7-dockerhub-BEFORE-publishing-20261213-2324PKT.md`, `j7-dockerhub-AFTER-publishing-20261214.md` and `j7-dockerhub-AFTER-build3-20261214.md`;
+    - Test 3 snapshots: `j7-nonpublish-BEFORE-20261214.md` and `j7-nonpublish-AFTER-20261214-1212PKT.md`;
+    - Test 3 build files: `j7-test3-nonpublish-build1-{console.txt,junit.xml,pytest-output.txt,summary.md}`;
+    - `j7-test3-nonpublish-build1-SHA256SUMS.txt`, which verifies all six Test 3 files (re-checked 2026-12-14: all OK).
+  - **Post-test cleanup (2026-12-14):**
+    - the temporary Jenkins job `ClientFlow-CRM-NoPublish-Test` was deleted through the Jenkins page;
+    - the remote branch `origin/ci/jenkins-no-publish-test` was deleted;
+    - the local branch `ci/jenkins-no-publish-test` was deleted with `git branch -d`, then `git fetch --prune` was run.
+  - **Original job preserved:** `ClientFlow-CRM-Jenkins` `config.xml` SHA-256 is still `8fbaaf9965e018e3b07e7f1e2ce2721a767cd5aa140bf09aae7956c4ac8be0e0`. Builds #1–#3 are all SUCCESS and still present, and the next build number is 4. All three builds were started manually by the admin user.
+  - **Housekeeping only (not a defect; do not delete without approval):** empty folders remain in `/var/jenkins_home/workspace`:
+    - `ClientFlow-CRM-NoPublish-Test@tmp`, from the deleted test job;
+    - `DockerHub-Credential-Test` and `DockerHub-Credential-Test@tmp`, from the J6 credential test.
+
+    Each has 0 entries and no `config.json`.
 
 ### J8: Triggers (and optional extras)
 
@@ -617,6 +665,8 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
 | Q5 | Which system deploys to Azure automatically? | **Jenkins: manual approval only.** The automatic strategy is decided in the Azure phase |
 | Q6 | GitHub commit status from Jenkins? | **Skipped** |
 
+**Not yet aligned with `PROJECT_TRACKER.md`:** Q2 (polling, no webhook) and Q5 (Jenkins deploys only with manual approval) differ from older entries in the tracker (D-12, D-13, §7.1, §7.3). These are listed, unresolved, in `PROJECT_TRACKER.md` §13 "Outstanding Decisions Before Azure Deployment". None of them has been changed without the project owner's approval.
+
 ## 14. Main risks summary
 
 | Risk | Impact | Mitigation |
@@ -636,4 +686,4 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
 
 ---
 
-*Next step after approval: Phase J0, then J1 (custom image files), each with a report before moving on.*
+*Next step (as of 2026-12-14): plan **J8 (Poll SCM trigger)** and wait for approval before implementing it. J9 comes after J8. J10 also needs the decisions in `PROJECT_TRACKER.md` §13.*
