@@ -31,6 +31,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# J9 F2: intentional image build failure (temporary branch j9/f2-build-failure only; never merge).
+RUN echo "J9 F2: intentional image build failure" && exit 1
+
 # Unprivileged system account that will run the application.
 RUN groupadd --system clientflow \
  && useradd --system --gid clientflow --home-dir /app --no-create-home \
