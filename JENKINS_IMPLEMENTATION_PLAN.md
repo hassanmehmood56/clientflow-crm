@@ -1,6 +1,6 @@
 # Jenkins Implementation Plan: ClientFlow CRM
 
-**Status:** APPROVED. Branch `ci/jenkins`: **J0–J7 done** (J1–J5 committed as `acd1dd5`; J7 committed as `6a33e85` and pushed). J7 acceptance tests 1–3 passed, and the temporary test job and branch were removed on 2026-12-14. **Next: J8 (Poll SCM trigger), not started.** Per-phase results are in §12. J5 details and refinements R1–R12 are in `JENKINS_J5_PLAN.md`. The J7 design and results are in §12 J7.
+**Status:** APPROVED. Branch `ci/jenkins`: **J0–J8 done** (J1–J5 committed as `acd1dd5`; J7 committed as `6a33e85` and pushed). J7 acceptance tests 1–3 passed, and the temporary test job and branch were removed on 2026-12-14. J8: Poll SCM `H/5 * * * *` was set in the job page, and build #4 was started by an SCM change on 2026-12-14. **Next: J9 (failure, recovery and evidence), not started.** Per-phase results are in §12. J5 details and refinements R1–R12 are in `JENKINS_J5_PLAN.md`. The J7 design and results are in §12 J7.
 **Date:** 2026-12-12 (documentation synchronized with the repository, Jenkins and Docker Hub on 2026-12-14)
 **Scope:** University semester project (Cloud Computing / DevOps), Jenkins milestone.
 
@@ -16,7 +16,7 @@
 | J5 CI pipeline (no publish) | ✅ Done | Commit `acd1dd5`; job `ClientFlow-CRM-Jenkins` build #1 SUCCESS, 171 tests |
 | J6 Credential fix | ✅ Done | Working login test (job then deleted); backup #2b |
 | J7 Docker Hub publishing | ✅ Done | Commit `6a33e85734399dbf97ab4fad8c626dd9eeaa6dab`; builds #2 and #3 published; acceptance tests 1–3 passed (§12 J7) |
-| J8 Poll SCM trigger | ⏳ Not started | Job config has `<triggers/>` (empty); the Jenkinsfile has no `triggers` block |
+| J8 Poll SCM trigger | ✅ Done (on `ci/jenkins`) | Poll SCM `H/5 * * * *` set in the job page (config sha256 `9040d0cc…5be83`). Build #4 (`SCMTriggerCause`, commit `1335a77`) passed and published `jenkins-4-1335a77`; exactly one build (§12 J8). The webhook question stays open (`PROJECT_TRACKER.md` §13) |
 | J9 Failure, recovery and evidence | ⏳ Not started | — |
 | J10 Azure deploy stage | ⏳ Not started (Azure phase) | Depends on the decisions in `PROJECT_TRACKER.md` §13 |
 
@@ -240,7 +240,7 @@ Plugins are installed at image build time with `jenkins-plugin-cli --plugin-file
   - Branch: `*/main`.
   - Script path: `Jenkinsfile`.
 - No credentials are needed to clone, because the repository is public.
-- **As implemented (J5–J7):** the job is named **`ClientFlow-CRM-Jenkins`**. Its branch specifier is **`*/ci/jenkins`**, with lightweight checkout and **no triggers yet**. Switching the branch to `*/main` is planned once `ci/jenkins` is merged (J7 branch policy). The planned name `clientflow-crm` was not used.
+- **As implemented (J5–J8):** the job is named **`ClientFlow-CRM-Jenkins`**. Its branch specifier is **`*/ci/jenkins`**, with lightweight checkout. Since J8 it has the trigger **Poll SCM `H/5 * * * *`**, set in the job page (§12 J8). Switching the branch to `*/main` is planned once `ci/jenkins` is merged (J7 branch policy). The planned name `clientflow-crm` was not used.
 
 ### 6.2 Trigger: why not a plain webhook
 
@@ -634,6 +634,46 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
 - **Accept when:**
   - a push to `main` starts a Jenkins build within about 5 minutes without clicking Build;
   - the build's cause shows "Started by an SCM change".
+- **Approved adjustments (2026-12-14):**
+  - The job keeps branch `*/ci/jenkins`, because `main` has no Jenkinsfile until `ci/jenkins` is merged. The first criterion is therefore tested as "a push to the **monitored branch** (`ci/jenkins`)".
+  - Poll SCM is set in the **job page**, not in the Jenkinsfile, so the Jenkinsfile is unchanged.
+  - The docs commit `1335a77` was the triggering change.
+  - The resulting publication was accepted in advance.
+- **Result (2026-12-14):** ✅ **Done on `ci/jenkins`.** The evidence is in `D:\CRM\evidence\`: `j8-summary.md`, with 11 files verified by `j8-SHA256SUMS.txt`.
+  - **Configuration:**
+    - `hudson.triggers.SCMTrigger`, spec `H/5 * * * *`, "Ignore post-commit hooks" off. Branch specifier still `*/ci/jenkins`.
+    - Compared with the backup `D:\CRM\backups\ClientFlow-CRM-Jenkins-config-before-J8-20261214.xml` (sha256 `8fbaaf99…e0e0`), the only change is the 8-line trigger block.
+    - New `config.xml` sha256: `9040d0cc0445f0fab3b137ae416036e4e4a1e05526b87d012b63ccfa64c5be83`. It was unchanged after build #4, so the Declarative pipeline kept the trigger set in the job page.
+  - **Before the push:** the poll at 09:13:35 UTC said "already built by 3" and "No changes", and no build started.
+  - **Trigger:**
+    - push `6a33e85 → 1335a77` to `ci/jenkins` at **09:16:30 UTC** (GitHub activity API);
+    - poll at 09:18:35 said "**Changes found**";
+    - build #4 started at **09:18:44 UTC**, **2 min 14 s** after the push;
+    - its cause is `SCMTriggerCause` only (console: "Started by an SCM change"), with no `UserIdCause`.
+  - **Commit:** `Checking out Revision 1335a77eabefe5e5f080038b28c87efb444ad12d (refs/remotes/origin/ci/jenkins)`. The Git build data and the image revision label both match.
+  - **Pipeline:** all six stages passed, and the result is SUCCESS in 314.7 s.
+    - **Tests:** **171 passed** (0 failures, 0 errors, 0 skipped). The migration check passed.
+    - **Smoke:** `/health` 200 `{"database":"ok","status":"ok"}`, `/login` 200 and CSS 200. The web container runs as uid 999, and PostgreSQL has no host port.
+  - **Publish:**
+    - `jenkins-4-1335a77` and `jenkins-latest` → `sha256:eec2a10a1d6ae5578df7af2a5a265f1e8a1a52b3bb222d599457d775d22cb5ec`, a single OCI image manifest with labels revision `1335a77…` and build `4`;
+    - the digest was verified against the `docker push` output and the local `RepoDigests` (`publish.txt`), and matched by a read-only, anonymous Docker Hub check;
+    - `jenkins-latest` moved from build #3's digest; `jenkins-2-6a33e85` and `jenkins-3-6a33e85` are unchanged.
+  - **GitHub Actions tags unchanged:**
+    - `latest` and `93a36c0…` are still `sha256:7ff75170…0e6e24`; `193d2099…` is unchanged; no `v*` tag exists;
+    - no GitHub Actions run was started, because the push was not to `main`.
+  - **Exactly one build:**
+    - only build #4 was added, and the next build number is 5;
+    - the polls at 09:23:35 and 09:28:35 UTC reported "already built by 4" and "No changes";
+    - `jenkins-5-1335a77` does not exist.
+  - **History preserved:** builds #1–#3 (started by a user) and #4 (started by an SCM change) are all SUCCESS.
+  - **No secrets or leftovers:**
+    - the console has 0 matches for `stored unencrypted`, `dckr_pat`, `Login Succeeded` and `docker login`;
+    - no `docker-config*/config.json` is left in `jenkins_home`;
+    - the cleanup check reported "no leftovers".
+  - **Not yet done:**
+    - screenshots (trigger settings, Polling Log, build #4 page, stage view);
+    - re-verification on `*/main` after the merge (optional "J8b").
+  - **Scope note:** J8 shows **automatic triggering by polling**. It is **not** a GitHub webhook. Whether polling satisfies the assignment's "GitHub webhook / automatic triggers" item is still an open decision (`PROJECT_TRACKER.md` §13, A/B).
 
 ### J9: Failure, recovery and evidence
 
@@ -686,4 +726,4 @@ Each phase ends with a report and **your approval**. Nothing is committed or pus
 
 ---
 
-*Next step (as of 2026-12-14): plan **J8 (Poll SCM trigger)** and wait for approval before implementing it. J9 comes after J8. J10 also needs the decisions in `PROJECT_TRACKER.md` §13.*
+*Next step (as of 2026-12-14, after J8): plan **J9 (failure, recovery and evidence)** and wait for approval before implementing it. J10 also needs the decisions in `PROJECT_TRACKER.md` §13.*

@@ -516,7 +516,7 @@ clientflow-crm/
 - [x] **Phase 7** — Docker containerization — ✅ commit `193d209` (see §9.1)
 - [x] **Phase 8** — Docker Hub — ✅ `hassancontainers/clientflow-crm` (see §9.1)
 - [x] **Phase 9** — Jenkins installation and configuration — ✅ J0–J4, J6 (see §9.1)
-- [ ] **Phase 10** — Jenkins CI/CD pipeline — 🔶 in progress: CI + Docker Hub publish done (J5, J7); triggers (J8), failure evidence (J9) open
+- [ ] **Phase 10** — Jenkins CI/CD pipeline — 🔶 in progress: CI + Docker Hub publish done (J5, J7); Poll SCM trigger done on `ci/jenkins` (J8); failure evidence (J9) open
 - [x] **Phase 11** — GitHub Actions pipeline — ✅ CI + Docker Hub publish (PR #1); Azure deploy belongs to Phase 14
 - [ ] **Phase 12** — Microsoft Azure infrastructure
 - [ ] **Phase 13** — Deployment through Jenkins
@@ -563,14 +563,14 @@ controller (read-only), Docker Hub (anonymous, read-only) and the evidence in
 | Jenkins CI pipeline (J5) | ✅ Done | Commit `acd1dd5`; `Jenkinsfile` stages Checkout → Preflight → Test → Build image → Smoke test; build #1 SUCCESS, 171 tests |
 | Jenkins Docker Hub publishing (J7) | ✅ Done | Commit `6a33e85`. Build #2 → `jenkins-2-6a33e85`, build #3 → `jenkins-3-6a33e85`. `jenkins-latest` = build #3's digest. GitHub Actions tags unchanged. Acceptance test 3: Publish skipped on a branch that may not publish, Docker Hub unchanged |
 | J7 cleanup | ✅ Done | Temporary Jenkins job, and the remote and local `ci/jenkins-no-publish-test` branches, deleted 2026-12-14. Original job config and builds #1–#3 preserved |
-| Jenkins automatic trigger (J8) | ⏳ Not started | The job has no trigger configured |
+| Jenkins automatic trigger (J8) | ✅ Done (Poll SCM, on `ci/jenkins`) | Poll SCM `H/5 * * * *` set in the job page (config sha256 `9040d0cc…5be83`). The push of `1335a77` (09:16:30 UTC) started build #4 at 09:18:44 UTC (**2 min 14 s**), cause `SCMTriggerCause`.<br>Build #4 passed: 171 tests and the smoke test. It published `jenkins-4-1335a77` + `jenkins-latest` → `sha256:eec2a10a…cb5ec`, verified on Docker Hub; GitHub Actions tags unchanged.<br>Exactly one build; later polls "No changes"; builds #1–#4 all SUCCESS.<br>Evidence: `D:\CRM\evidence\j8-summary.md` + `j8-SHA256SUMS.txt`. **This is polling, not a webhook** (see §13 A/B) |
 | Jenkins failure/recovery evidence (J9) | ⏳ Not started | — |
 | Azure infrastructure and deployment (both pipelines) | ⏳ Not started | Blocked by the decisions in §13 |
 | Monitoring, failure recovery on Azure, final submission | ⏳ Not started | — |
 
 **Git state (2026-12-14):**
-- Branches: `main` = `93a36c0`, `ci/github-actions` = `4f7829e`, `ci/jenkins` = `6a33e85`. Local and `origin` match.
-- `ci/jenkins` (J1–J7) is **not yet merged** into `main`.
+- Branches: `main` = `93a36c0`, `ci/github-actions` = `4f7829e`, `ci/jenkins` = `1335a77` (the J0–J7 docs sync commit, pushed during J8). Local and `origin` match.
+- `ci/jenkins` (J1–J8) is **not yet merged** into `main`.
 - `/health` exists, and both pipelines' smoke tests check it.
 
 ---
@@ -633,11 +633,12 @@ controller (read-only), Docker Hub (anonymous, read-only) and the evidence in
 
 Recorded 2026-12-14. These are **differences between documents, not
 decisions**. None has been changed. Each needs the project owner's approval
-before the Azure phase (and A/B before Jenkins J8 is closed).
+before the Azure phase. J8 has shown that polling works technically. A/B still
+needs a decision on whether polling is acceptable for the assignment.
 
 | # | Topic | `JENKINS_IMPLEMENTATION_PLAN.md` (approved 2026-12-12) | This tracker (Task 1.6, 2026-11-30) | Decision needed |
 |---|---|---|---|---|
-| A / B | Jenkins trigger | **Poll SCM every 5 minutes** (`H/5 * * * *`). No webhook, relay or tunnel; Jenkins stays on `127.0.0.1` (Q2) | Jenkins triggered by a **GitHub webhook** on push to `main`, via a secure tunnel, with polling only as a fallback (§5.2, §7.1, §7.3, §7.4 "webhook secret", D-12, D-13) | Confirm polling as the final approach, then update §5.2/§7 and D-12/D-13. Also confirm that polling satisfies the rubric item "GitHub webhook / automatic triggers" (§7.6) |
+| A / B | Jenkins trigger | **Poll SCM every 5 minutes** (`H/5 * * * *`). No webhook, relay or tunnel; Jenkins stays on `127.0.0.1` (Q2) | Jenkins triggered by a **GitHub webhook** on push to `main`, via a secure tunnel, with polling only as a fallback (§5.2, §7.1, §7.3, §7.4 "webhook secret", D-12, D-13) | Confirm polling as the final approach, then update §5.2/§7 and D-12/D-13. Also confirm that polling satisfies the rubric item "GitHub webhook / automatic triggers" (§7.6). *Status 2026-12-14: Poll SCM is implemented and verified (J8, on `ci/jenkins`). No webhook exists. This decision is **still open**: J8 does not show that polling meets a webhook requirement.* |
 | C / D | Who deploys to Azure, and how | Jenkins deploys **only with a manual `input` approval**. The automatic strategy is decided in the Azure phase (Q5, §10) | **Both pipelines independently** support full deployment to the same target. Jenkins deploys on push to `main`; GitHub Actions deploys on release tags (§7.1, DEP-2, DEP-3, D-8, D-12) | Choose the deploy trigger for each pipeline. Keep a single automatic deployer, to avoid races |
 | E | Azure database | Not decided ("Azure Database for PostgreSQL is likely; not SQLite", §10) | **TBD**: SQLite on persistent storage vs PostgreSQL (D-6, D-16, PORT-3, §5.4) | Evaluate cost (student/free tier) and technical fit, then decide |
 
